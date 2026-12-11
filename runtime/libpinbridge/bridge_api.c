@@ -53,7 +53,8 @@ static int fx_headers(http_req *r)
 {
     struct br_fetch *fx = r->user;
     if (is_redirect(r->status)) return 0;
-    if (r->content_length >= 0 && (uint64_t)r->content_length > fx->cap) {
+    fx->length = r->content_length;
+    if (!fx->head && r->content_length >= 0 && (uint64_t)r->content_length > fx->cap) {
         snprintf(fx->err, sizeof fx->err, "the response is larger than the limit (%llu bytes)", (unsigned long long)fx->cap);
         return -1;
     }
@@ -129,7 +130,7 @@ static void fx_done(http_req *r, int err)
 
 static int fx_begin(struct br_fetch *fx)
 {
-    http_req_init(&fx->r, "GET", fx->url);
+    http_req_init(&fx->r, fx->head ? "HEAD" : "GET", fx->url);
     fx->r.headers = "User-Agent: pinstant-bridge/1\r\nAccept: */*\r\n";
     fx->r.transport = &fx->b->guard;
     fx->r.timeout_ms = BR_HTTP_TIMEOUT_MS;
@@ -165,8 +166,11 @@ struct br_fetch *br_fetch_start(struct pin_bridge *b, const char *url, int to_fi
     fx->cap = cap;
     fx->fd = -1;
     fx->to_file = to_file;
+    fx->head = to_file < 0;                                // br_fetch_start(..., -1, ...): HEAD, no body
+    if (fx->head) fx->to_file = 0;
+    fx->length = -1;
     snprintf(fx->url, sizeof fx->url, "%s", url);
-    if (to_file) {
+    if (fx->to_file) {
         fx->fd = BA->fs_open(b->env.root, spool_path, PIN_O_WRITE | PIN_O_CREATE | PIN_O_TRUNC);
         if (fx->fd < 0) { free(fx); *why = "the scratch file cannot be created"; return 0; }
         sha256_init(&fx->sha);
@@ -228,9 +232,49 @@ static int l_http_get(lua_State *L)
     return pin_lua_wait(L, k_http_get, 0);
 }
 
+// http.head(url) -> {status, size, content_type} | nil, message
+// size: the Content-Length the source states (-1 when it states none).
+// Same rules as http.get; counts as one of the call's requests.
+static int k_http_head(lua_State *L, int status, lua_KContext ctx)
+{
+    (void)status; (void)ctx;
+    struct br_job *j = cur_job(L);
+    struct br_fetch *fx = j->fx;
+    if (!fx) return fail2(L, "the request was lost");
+    int n = 1;
+    if (fx->failed) {
+        lua_pushnil(L);
+        lua_pushstring(L, fx->err);
+        n = 2;
+    } else {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, fx->status);                      lua_setfield(L, -2, "status");
+        lua_pushinteger(L, (lua_Integer)fx->length);         lua_setfield(L, -2, "size");
+        lua_pushstring(L, fx->ctype);                        lua_setfield(L, -2, "content_type");
+    }
+    br_fetch_free(fx);
+    j->fx = 0;
+    return n;
+}
+
+static int l_http_head(lua_State *L)
+{
+    struct br_job *j = cur_job(L);
+    const char *url = luaL_checkstring(L, 1);
+    const char *why = "error";
+    if (j->fx) return fail2(L, "another request is still running");
+    if (++j->fetches > BR_TASK_FETCHES) return fail2(L, "too many requests in one call");
+    uint64_t t0 = BA->time_us();
+    j->fx = br_fetch_start(j->b, url, -1, 0, 0, &why);
+    br_op_note(j->b, "request-start", t0);
+    j->b->op_excl_us += BA->time_us() - t0;
+    if (!j->fx) return fail2(L, why);
+    return pin_lua_wait(L, k_http_head, 0);
+}
+
 static int open_http(lua_State *L)
 {
-    static const luaL_Reg f[] = { { "get", l_http_get }, { 0, 0 } };
+    static const luaL_Reg f[] = { { "get", l_http_get }, { "head", l_http_head }, { 0, 0 } };
     luaL_newlib(L, f);
     return 1;
 }

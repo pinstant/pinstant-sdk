@@ -103,7 +103,7 @@ void br_manifest_build(struct sb *o, const struct pin_bridge_info *bi, const str
         sb_json(o, kind); sb_str(o, ": "); sb_json(o, f[i].path);
     }
     if (!first) sb_str(o, "}");
-    if (it->home[0]) { sb_str(o, ",\n  \"links\": [{\"type\": \"homepage\", \"url\": "); sb_json(o, it->home); sb_str(o, "}]"); }
+    br_licence_json(o, it, 0);                 // license_note, copyright, third_party, links (not the text)
     sb_str(o, ",\n  \"bridge\": {\"id\": "); sb_json(o, bi->id);
     sb_str(o, ", \"store_id\": ");        sb_json(o, bi->store_id);
     sb_str(o, ", \"source_id\": ");       sb_json(o, it->id);

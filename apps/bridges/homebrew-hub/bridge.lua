@@ -7,7 +7,8 @@
 -- API (checked 2026-12-09): GET /api/search?platform=&title=&page= gives
 -- { results, page_total, entries = { ... } }, ten entries a page;
 -- GET /api/entry/<slug>.json gives one entry. An entry's files are at
--- /static/<basepath>/entries/<slug>/<filename>.
+-- /static/<basepath>/entries/<slug>/<filename>. Sizes are not in the
+-- catalogue: a HEAD of the file gives them (kept in the cache).
 
 local API   = "https://hh3.gbdev.io/api"
 local FILES = "https://hh3.gbdev.io/static"
@@ -63,9 +64,21 @@ local function file_url(e, name)
   return FILES .. "/" .. e.basepath .. "/entries/" .. e.slug .. "/" .. table.concat(parts, "/")
 end
 
+-- The file's size: Homebrew Hub's catalogue has none, so ask the file
+-- server (HEAD, no download) and keep the answer. With ask = false only a
+-- size already known is used.
+local function file_size(url, version, ask)
+  local key = "size:" .. version .. ":" .. url
+  local hit = tonumber(cache.get(key) or "")
+  if hit or not ask or not http.head then return hit end      -- (consoles before http.head: no size)
+  local r = http.head(url)
+  local n = r and r.status == 200 and tonumber(r.size) or nil
+  if n and n > 0 then cache.put(key, tostring(math.floor(n))) return n end
+end
+
 -- One Homebrew Hub entry -> one store item (nil when it has no file an
 -- engine can play).
-local function item(e)
+local function item(e, ask_size)
   if type(e) ~= "table" or type(e.slug) ~= "string" or type(e.basepath) ~= "string" then return nil end
   local id = to_id(e.slug)
   local f, ext = pick_file(e)
@@ -77,6 +90,7 @@ local function item(e)
     format = FORMAT[ext],
     section = SECTION[e.platform],
     version = version_of(e, f),
+    size = file_size(file_url(e, f.filename), version_of(e, f), ask_size),
     version_name = f.version and tostring(f.version) or nil,
     creator = developer(e),
     license = e.gameLicense or e.license,      -- shown when the entry states one
@@ -122,14 +136,14 @@ function list(q)
   local data = get_json(url)
   local items = {}
   for _, e in ipairs(data and data.entries or {}) do
-    items[#items + 1] = item(e)              -- entries without a playable file are left out
+    items[#items + 1] = item(e, true)        -- entries without a playable file are left out
   end
   return { items = items, pages = data and data.page_total or 1, total = data and data.results or 0 }
 end
 
 function detail(id)
   local e = entry(id)
-  return e and item(e)
+  return e and item(e, true)
 end
 
 function fetch(id, pkg)

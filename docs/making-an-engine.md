@@ -249,6 +249,67 @@ while (pin_overlay_next(&ev)) { ... handle, then pin_overlay_update(&items[i]); 
   The engine should still run; save states are then simply unavailable.
 - Native games may use the same API.
 
+## Engine settings
+
+An engine may declare up to 8 **settings** in its manifest. The player
+changes them in the system overlay (Home > Game > **Engine settings**, a row
+that is only there when the running engine declares settings). The OS draws
+the page, keeps the values per engine on the system drive
+(`system/config/engine-settings/<engine id>.json`) and gives them to the
+engine. Settings are data only: you never draw them.
+
+```json
+"settings": [
+  { "id": "scale", "label": "Scaling", "type": "choice", "default": "pixel",
+    "options": [ { "value": "pixel", "label": "Pixel perfect" },
+                 { "value": "fit",   "label": "Fit screen" } ] },
+  { "id": "show_fps", "label": "Show FPS", "type": "toggle", "default": false },
+  { "id": "volume", "label": "Volume", "type": "range", "min": 0, "max": 10, "step": 1, "default": 10 }
+]
+```
+
+| Key | Rule |
+|---|---|
+| `id` | 1-23 of `a-z 0-9 _ -`, starting with a letter or digit; unique |
+| `label` | 1-47 bytes |
+| `type` | `toggle`, `choice` or `range` |
+| `default` | optional: toggle `true`/`false` (else `false`); choice one of its option values (else the first); range an integer on a step (else `min`) |
+| `options` | choice: 2-8 `{ "value", "label" }`; value like an id, label 1-31 bytes |
+| `min`, `max`, `step` | range: integers, `min < max`, `step` > 0 (default 1), `max - min` a multiple of `step`, at most 1000 steps |
+
+`pin build` refuses a manifest that breaks these rules. The console's loader
+applies the same rules and ignores the whole list if one fails (the engine
+still runs, with no Engine settings row).
+
+Read them with the helpers in `pin_engine.h`:
+
+```c
+static int fit, volume;
+...
+pin_input_update();
+if (pin_engine_settings_changed()) {          /* 1 at the start, then once per change */
+    char v[24];
+    fit = pin_engine_setting_get("scale", v, sizeof v) > 0 && !strcmp(v, "fit");
+    volume = pin_engine_setting_int("volume", 10);
+}
+```
+
+- Values are text: `"true"`/`"false"`, the option value, a decimal integer.
+  `pin_engine_setting_bool` and `pin_engine_setting_int` convert.
+- **Live changes.** While the Engine settings page is open your main loop
+  keeps running, as for a live contextual tab: `pin_paused()` is still 1,
+  input is neutral, audio is muffled. Check `pin_engine_settings_changed()`
+  every frame (also while paused) and keep presenting, so the player sees a
+  change behind the panel.
+- **Older OS.** The kernel side is an optional side table, PES1
+  (`pin_engine_settings.h`, `get_abi(PIN_ENGINE_SETTINGS_ABI, ...)`). On an
+  OS without it the helpers return the defaults from your own manifest
+  (`manifest.json` in the engine's folder), and `pin_engine_settings_changed`
+  is 1 once. An older OS ignores the `settings` key.
+- Settings are per engine, not per game. They are for options a player
+  would set once (scaling, filters, volume); keep game-time actions (save
+  states, reset) in the overlay tab.
+
 ## Settings › Engines
 
 - Settings › Engines lists each format that installed engines provide, with
@@ -300,6 +361,8 @@ Until it exists, you can wrap one core yourself:
 - Write saves and states to the game's save folder, atomically, small.
 - Add an overlay tab with save states and the options players need. Keep
   emulation paused while the overlay is open.
+- Options a player sets once (scaling, volume): declare them as `settings`
+  and read them with `pin_engine_setting_get` (Engine settings above).
 - Handle `pin_engine_launch() == NULL`.
 - Set the licence and attributions for every core or library you use.
 - Hardware test: install the engine and the game package on a card (`pin

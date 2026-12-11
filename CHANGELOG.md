@@ -14,6 +14,58 @@ are git tags `sdk-vX.Y.Z` (annotated). Rules: [docs/versioning.md](docs/versioni
 Until then the ABI is a draft (now **1.0-rc16**) and everything in flight
 (gamepads, audio, net, engines and the overlay tab, shells) goes into 1.0.
 
+### Added (engine settings; optional side table PES1, no ABI table change)
+
+- Manifest: engines may declare `settings` (up to 8 toggles, choices and
+  ranges; docs/making-an-engine.md, Engine settings). `pin build` checks
+  them (`pinpkg.validate_engine_settings`). The player changes them in the
+  system overlay (Home > Game > Engine settings); the OS keeps them per
+  engine.
+- `pin_engine_settings.h`: the PES1 side table (`get`, `generation`).
+  `pin_engine.h`: `pin_engine_setting_get`, `pin_engine_setting_bool`,
+  `pin_engine_setting_int`, `pin_engine_settings_changed`. On an OS without
+  PES1 they return the manifest's defaults.
+
+### Added (licence details and typed links; no ABI table change)
+
+- Manifest: `copyright`, `third_party` (`[{name, license, version?,
+  copyright?, url?, note?}]`) and `license_note` beside `license`; `links`
+  entries take an optional `label` and the types `website`, `source`,
+  `license`, `author`, `support`, `issues`, `docs`, `community`, `donate`,
+  `other`. All optional: a package without them is unchanged.
+- `pin_shell.h`: `struct pin_licence` with `pin_shell_app_licence()`,
+  `pin_shell_app_licence_text()` (the package's `licenses/` files),
+  `pin_shell_store_licence()`, `pin_shell_store_licence_text()` and
+  `pin_shell_link_label()` (`PIN_SHELL_HAS_LICENCE`). Links are kept whole
+  (up to 255 characters) or left out, so a shell can show one as a QR code.
+  The existing `links[]` of `pin_app_info` and `pin_store_detail` stay.
+- `pinpub game create|update`: `--copyright`, `--license-text FILE`,
+  `--third-party FILE.json`, `--link TYPE URL [LABEL]`; the manifest's
+  `license_note`, `copyright` and `third_party` are sent with the rest.
+- Host test `tests/host/run_shell_licence_test.sh`.
+
+### Added (after rc17: licence details from bridges, a PICO-8 bridge; no ABI change)
+
+- **Bridges pass on licence details.** A bridge item may now carry
+  `license_note`, `copyright`, `license_text`, `third_party[]` and typed
+  `links[]` beside `license`; the store detail answers them in the
+  marketplace shape (`license_text` only with `?license_text=1`,
+  `license_text_size` always) and the package manifest carries all but the
+  text. Links must be whole `https://` addresses under 256 characters;
+  unknown types become `other`, and an item's `home` is the first link, of
+  type `website` (it was `homepage`, which store pages do not know).
+- **Bridged downloads are faster.** Building and handing over a bridged
+  package had the script's 1 ms a frame, 16 KiB a step: an 8 MiB game took
+  minutes on a Pi. It now has its own budget (`poll_data_ms`, 4 ms in the
+  shell) and 64 KiB steps.
+- `http.head(url)` for bridge scripts: a file's size without downloading it.
+  Homebrew Hub 1.2.0 uses it, so its items show their size (they showed
+  0 KB: the catalogue has no sizes).
+- `apps/bridges/pico8-github`: open-source PICO-8 games from GitHub (search
+  API, no account) for the PICO-8 engine, format `pico8`. Only repositories
+  with an open licence GitHub identifies are listed; each item carries its
+  author, licence, copyright line, licence text and links.
+
 ### Added (after rc17: build commit in every package; no ABI change)
 
 - `pin build` / `pin package` write `source_commit` into the staged manifest:

@@ -49,6 +49,28 @@ void   *pin_engine_data_load(const char *path, size_t *len);    /* the engine's 
 int     pin_engine_settings_write(const char *path, const void *data, size_t len);   /* atomic */
 void   *pin_engine_settings_load(const char *path, size_t *len); /* malloc'd + NUL, NULL if absent */
 
+/* ---- engine settings (manifest "settings"; docs/making-an-engine.md) ----
+ * The player changes them in the mini-dash (Home > Engine settings);
+ * the OS keeps the values per engine (PES1, pin_engine_settings.h). On an OS
+ * without engine settings these return the "default" from your manifest.
+ *
+ *     if (pin_engine_settings_changed()) {            // once per frame; 1 at the start
+ *         char v[24]; pin_engine_setting_get("scale", v, sizeof v); fit = !strcmp(v, "fit");
+ *         vol = pin_engine_setting_int("volume", 100);
+ *     }
+ */
+/* The value as text ("true"/"false", the option value, the integer): copies
+ * it to buf (NUL-terminated, cut to len-1), returns its length; -1 if the
+ * engine declares no setting id. */
+int pin_engine_setting_get(const char *id, char *buf, size_t len);
+int pin_engine_setting_bool(const char *id, int def);     /* toggle: 1 / 0; def if undeclared */
+int pin_engine_setting_int(const char *id, int def);      /* range (or any integer value) */
+/* 1 the first time it is called, then once after each change the player
+ * makes; 0 otherwise. While the Engine settings page is open your main loop
+ * keeps running (pin_paused() is still 1, input is neutral): keep presenting
+ * there, so a change shows behind the panel. */
+int pin_engine_settings_changed(void);
+
 /* ---- overlay tab (any app; PIN_E_NOSYS on kernels without it) ---- */
 int pin_overlay_set(const char *title, const struct pin_overlay_item *items, uint32_t count);
 int pin_overlay_update(const struct pin_overlay_item *item);

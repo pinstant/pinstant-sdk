@@ -50,8 +50,11 @@ then validates it. Fields marked "pin" are filled in for you.
 | `category` | yes | Free text, e.g. `"Arcade"`, `"Shooter"`, `"Puzzle"`. Shells are listed under Dashboards. |
 | `age_rating` | yes | `{"system": "PEGI", "value": N}` with N one of 3, 7, 12, 16, 18. |
 | `description` | yes | Store text, at most 4000 bytes. |
-| `links` | no | List of `{"type": "...", "url": "..."}`. Use `"type": "source"` for a source code link (required for GPL games). |
-| `license` | no | SPDX id of the game's licence, e.g. `"MIT"`, `"GPL-2.0-only"`, `"Proprietary"`. The marketplace warns if it is missing. |
+| `links` | no | List of `{"type": "...", "url": "...", "label": "..."}`, at most 16; `label` is optional. Types with a name of their own: `website`, `source`, `license` (the licence text), `author`, `support`, `issues`, `docs`, `community`, `donate`, `other`. Use `"type": "source"` for a source code link (required for GPL games). Until the console has a browser, choosing a link there shows a QR code of it, so keep addresses short (the console skips one over 255 characters). |
+| `license` | no | SPDX expression for the game's licence, e.g. `"MIT"`, `"GPL-2.0-only"`, `"MIT AND Zlib"`, `"Proprietary"`. The marketplace warns if it is missing. |
+| `license_note` | no | A sentence or two in plain words: what the licence does not cover (data files, names, artwork). |
+| `copyright` | no | One line, at most 500 characters: who holds the copyright, e.g. `"(c) 2026 Example Games and contributors"`. |
+| `third_party` | no | What else is inside, each part under its own licence: a list (at most 64) of `{"name", "license", "version"?, "copyright"?, "url"?, "note"?}`. A port lists its engine, the SDK and the libraries it links. The full texts go in the package's `licenses/` folder ([below](#licences-in-the-package)); the console shows them for an installed game. |
 | `type` | no | `"game"` (default), `"engine"` (runs games of a format, never shown as a game; [making-an-engine.md](making-an-engine.md)) or `"shell"` (an alternative dashboard, [making-a-shell.md](making-a-shell.md)). |
 | `permissions` | no | List of `"storage.all"`, `"apps.manage"`, `"net"`, `"saves.all"`, `"system"`, `"input.inject"` (virtual input devices). Shells may request any; apps `"net"` and `"input.inject"`; engines only `"net"`; games none (v1). Need marketplace approval. |
 | `provides` | engines | `[{"format", "name", "kind", "extensions", "format_api", "system"?}]`: `format` `[a-z0-9-]{1,32}`; `name` <= 31 chars; `kind` `"system"` (emulated hardware) or `"runtime"` (game data for an engine; default); `extensions` like `[".nes"]`; `format_api` >= 1. A `system` format also needs `"system": {"name", "maker", "year", "generation"?, "description", "media": {"icon","hero","logo","card"}}` with the art in the engine package (e.g. `media/systems/nes/icon.png`, 4a sizes). |
@@ -201,4 +204,11 @@ store art; `--art original` gives the CC BY art.
 
 Every package gets `licenses/pinstant-sdk.txt` (the SDK's MIT notice)
 automatically. Add your own and third-party licences with `build.licenses`.
+The dashboard shows these files as the licence text of an installed game
+(a file called `LICENSE...`, `LICENCE...` or `COPYING...` first), next to the
+manifest's `license`, `copyright`, `third_party` and `links`. On the store
+the same fields are metadata you can correct without a new package
+(`pinpub game update`, or the game's page): the manifest fills them in with
+the first version, and `pinpub game update --license-text LICENSE` adds the
+full text for people who have not installed it.
 See [publishing.md](publishing.md#licences).

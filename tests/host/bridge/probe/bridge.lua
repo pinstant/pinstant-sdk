@@ -18,6 +18,7 @@ function CMD.get(url)
   local r, err = http.get(url)
   show("get", r and (r.status .. " " .. #r.body), err)
 end
+function CMD.head(url) show("head", (function(r, e) if r then return r.status .. " " .. r.size end return nil, e end)(http.head(url))) end
 function CMD.read(arg)
   local folder, path = arg:match("^([^|]*)|(.*)$")
   local d, err = files.read(folder, path)
@@ -91,10 +92,35 @@ function list(q)
   return { items = { GOOD }, pages = 1, total = 1 }
 end
 
+-- Licence details, with things the host must leave out: a plain-http link,
+-- an address too long for a QR code, a repeat, an unnamed part.
+local function licence(it)
+  it.home = "https://example.org/lic"
+  it.license = "CC-BY-NC-SA-4.0"
+  it.license_note = "The music is not covered.\nAsk the author."
+  it.copyright = "(c) 2026 Probe Author\nsecond line"
+  it.license_text = "Licence text\nline two"
+  it.links = {
+    { type = "homepage", url = "https://example.org/home" },
+    { type = "source", url = "https://example.org/src", label = "Source code" },
+    { type = "made-up", url = "https://example.org/other" },
+    { type = "author", url = "http://example.org/plain" },
+    { type = "docs", url = "https://example.org/" .. string.rep("a", 300) },
+    { type = "website", url = "https://example.org/lic" },
+    "not a table",
+  }
+  it.third_party = {
+    { name = "Lib", license = "MIT", version = "1.2", copyright = "(c) Lib people", url = "https://lib.example.org", note = "n" },
+    { license = "MIT" },
+    { name = "Bare" },
+  }
+end
+
 function detail(id)
   local it = {}
   for k, v in pairs(GOOD) do it[k] = v end
   it.id = id
+  if id == "lic" then licence(it) end
   return it
 end
 

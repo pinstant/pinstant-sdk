@@ -10,6 +10,8 @@ and AI agents: every command has --json output and clear exit codes.
     pinpub creator list
     pinpub game create --from manifest.json [--license-note ..] [--video-url ..]
     pinpub game update --from manifest.json [...]     (same, game must exist)
+        licence details and links, from the manifest or given here: --copyright "..",
+        --license-text LICENSE, --third-party parts.json, --link TYPE URL [LABEL] (repeat)
     pinpub media upload <game_id> <icon|hero|logo|card|cover|screenshot|video> <file> [--caption ..]
     pinpub media clear-screenshots <game_id>
     pinpub publish <id>-<version>.tar.zst [--id <game_id>] [--channel dev|release]
@@ -170,7 +172,10 @@ def cmd_creator_list(cfg, a):
     return r, "\n".join(f"{c['id']}\t{c['name']}" for c in r["creators"]) or "no creators (pinpub creator create ...)"
 
 
-META_KEYS = ("id", "title", "creator", "category", "age_rating", "description", "links", "license")
+META_KEYS = ("id", "title", "creator", "category", "age_rating", "description", "links", "license",
+             "license_note", "copyright", "third_party")
+# link types the store and the console know a name for (any other type is kept and shown as written)
+LINK_TYPES = ("website", "source", "license", "author", "support", "issues", "docs", "community", "donate", "other")
 
 
 def _meta_from(a, must_exist):
@@ -183,6 +188,28 @@ def _meta_from(a, must_exist):
         meta["category"] = "Dashboards"
     if a.license_note is not None:
         meta["license_note"] = a.license_note
+    if getattr(a, "copyright", None) is not None:
+        meta["copyright"] = a.copyright
+    if getattr(a, "license_text", None):
+        try:
+            meta["license_text"] = Path(a.license_text).read_text(encoding="utf-8", errors="replace")
+        except OSError as e:
+            raise Fail(EXIT_USAGE, f"cannot read {a.license_text}: {e}")
+    if getattr(a, "third_party", None):
+        try:
+            tp = json.loads(Path(a.third_party).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            raise Fail(EXIT_USAGE, f"cannot read {a.third_party}: {e}")
+        if not isinstance(tp, list):
+            raise Fail(EXIT_USAGE, f"{a.third_party}: expected a JSON list of {{name, license, version?, copyright?, url?, note?}}")
+        meta["third_party"] = tp
+    if getattr(a, "link", None):                      # replaces the manifest's links
+        links = []
+        for l in a.link:
+            if len(l) < 2 or len(l) > 3 or not l[1].startswith(("http://", "https://")):
+                raise Fail(EXIT_USAGE, "--link TYPE URL [LABEL], e.g. --link source https://example.org/code \"Source code\"")
+            links.append({"type": l[0].lower(), "url": l[1], **({"label": l[2]} if len(l) == 3 else {})})
+        meta["links"] = links
     if a.video_url is not None:
         meta["video_url"] = a.video_url
     if a.description_file:
@@ -430,6 +457,13 @@ def main(argv=None):
         g.add_argument("--from", dest="from_", required=True, metavar="manifest.json")
         g.add_argument("--description-file")
         g.add_argument("--license-note")
+        g.add_argument("--copyright", help="one line: who holds the copyright")
+        g.add_argument("--license-text", metavar="FILE", help="the full licence text (a text file, at most 128 KiB)")
+        g.add_argument("--third-party", metavar="FILE.json",
+                       help="what else is inside: a JSON list of {name, license, version?, copyright?, url?, note?}")
+        g.add_argument("--link", nargs="+", action="append", metavar=("TYPE", "URL"),
+                       help="a web link (repeat); replaces the manifest's links. TYPE: " + ", ".join(LINK_TYPES)
+                            + "; an optional third word is its label")
         g.add_argument("--video-url")
 
     s = sub.add_parser("media")

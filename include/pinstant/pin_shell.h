@@ -141,6 +141,40 @@ struct pin_app_info {
      * it only in their engine settings / the Library's engines section. */
     char     provides[128];            /* engine: its format ids, comma-separated ("nes,fds") */
 };
+/* Licence and links: what a package (its manifest.json) or a store entry says
+ * about its licence. Everything is optional: an old package fills in what it
+ * has (often just `license` and a link or two) and leaves the rest empty.
+ *   license    SPDX expression ("MIT", "GPL-2.0-only"), "" = not stated
+ *   note       a sentence in plain words (manifest/store license_note)
+ *   copyright  one line: who holds the copyright
+ *   links      typed web links; label is filled in from the type when the
+ *              entry has none ("Source code", "Website", "Licence text", ...)
+ *   parts      third-party components inside, each under its own licence
+ *              (parts_total may be more than fit in parts[])
+ *   text_size  bytes of full licence text there are to read (0 = none)
+ * The text itself comes from pin_shell_*_licence_text(): up to cap - 1 bytes
+ * into buf (NUL-terminated); returns the length copied, 0 none, -1 not ready. */
+#define PIN_SHELL_HAS_LICENCE 1
+#define PIN_LICENCE_MAX_LINKS 8
+#define PIN_LICENCE_MAX_PARTS 24
+struct pin_licence_link { char type[16]; char label[48]; char url[256]; };
+struct pin_licence_part { char name[48]; char version[24]; char license[48]; char copyright[96]; char url[160]; };
+struct pin_licence {
+    char license[64];
+    char note[320];
+    char copyright[160];
+    int  n_links;
+    struct pin_licence_link links[PIN_LICENCE_MAX_LINKS];
+    int  n_parts, parts_total;
+    struct pin_licence_part parts[PIN_LICENCE_MAX_PARTS];
+    int  text_size;
+};
+const char *pin_shell_link_label(const char *type);       /* "source" -> "Source code"; unknown: "Link" */
+int  pin_shell_app_licence(int i, struct pin_licence *out);            /* installed app i: 0 ok */
+int  pin_shell_app_licence_text(int i, char *buf, int cap);            /* its licenses/ files, one after another */
+int  pin_shell_store_licence(int s, const char *id, struct pin_licence *out);   /* 0 ready, 1 loading, -1 error */
+int  pin_shell_store_licence_text(int s, const char *id, char *buf, int cap);
+
 uint32_t pin_shell_apps_generation(void);
 int      pin_shell_app_count(void);
 int      pin_shell_app_get(int i, struct pin_app_info *out);   /* 0 ok */

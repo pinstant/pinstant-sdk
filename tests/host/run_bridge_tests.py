@@ -13,8 +13,8 @@
    (tests/host/bridge/client_requests.json) against the folder bridge.
 5. The real installer: libpinsys (tests/host/test_pinsys.c) adds the bridge
    as a store over `pin bridge serve`, installs an item and records its origin.
---live adds the Homebrew Hub bridge against the live site (catalogue pages
-and one open-licensed entry).
+--live adds the Homebrew Hub and PICO-8 GitHub bridges against the live
+sites (catalogue pages and one open-licensed entry each).
 
 Needs: host clang (Windows), Python `zstandard`. Nothing is written outside
 a temporary folder.
@@ -89,6 +89,12 @@ class Source(BaseHTTPRequestHandler):
         else:
             send(404, b'no')
 
+    def do_HEAD(self):
+        n = 4 + 256 * 64 if self.path == '/rom' else 0
+        self.send_response(200 if n else 404)
+        self.send_header('Content-Length', str(n))
+        self.end_headers()
+
     def log_message(self, *a):
         pass
 
@@ -133,6 +139,9 @@ def probe_tests(tmp):
     refused(f'get {base}/to-undeclared', 'redirect refused', 'a redirect to an undeclared host is refused')
     refused(f'get {base}/to-file', 'redirect refused', 'a redirect to file:// is refused')
     refused(f'get {base}/loop', 'too many redirects', 'a redirect loop ends')
+    st, body, log = cmd(f'head {base}/rom')
+    check('head OK 200 16388' in log, 'http.head gives the size without the body' + ('' if 'head OK' in log else f'  [{log.strip()[-160:]}]'))
+    refused(f'head http://localhost:{port}/rom', 'not in the bridge', 'http.head to an undeclared host is refused')
     st, body, log = cmd(f'get {base}/to-relative')
     check('get OK 200 5' in log, 'a redirect inside the declared host is followed')
     refused(f'get {base}/big', 'larger than the limit', 'a response over the size limit is refused (Content-Length)')
@@ -233,6 +242,38 @@ def probe_tests(tmp):
         check('entry' not in man and 'permissions' not in man and man['type'] == 'game' and 'sdk_api' not in man,
               'its manifest has no entry and no permissions, and its type is "game"')
         check(man['id'] == 'bridged.probe.good' and man['bridge']['id'] == 'org.pinstant.test.bridge.probe', 'its id carries the bridge prefix and it names its bridge')
+    licence_tests(w, U)
+
+
+def licence_tests(w, U):
+    print('3b. licence details and links')
+    st, h, body, log = w.request('/api/v1/games/bridged.probe.good', options=U)
+    d = json.loads(body) if st == 200 else {}
+    check(d.get('license_note', 1) is None and d.get('copyright', 1) is None and d.get('third_party') == [] and d.get('links') == []
+          and d.get('license_text_size') == 0 and 'license_text' not in d, 'an item without licence details: null / [] / 0 in the store detail')
+    st, h, body, log = w.request('/api/v1/games/bridged.probe.lic', options=U)
+    d = json.loads(body) if st == 200 else {}
+    links = [(x['type'], x['url'], x.get('label')) for x in d.get('links', [])]
+    check(links == [('website', 'https://example.org/lic', None), ('website', 'https://example.org/home', None),
+                    ('source', 'https://example.org/src', 'Source code'), ('other', 'https://example.org/other', None)],
+          'links: home first as "website", "homepage" becomes "website", unknown types "other"; plain http, over-long and repeated links left out' + ('' if links else f'  [{st} {body[:200]}]'))
+    check(d.get('license') == 'CC-BY-NC-SA-4.0' and d.get('license_note') == 'The music is not covered.\nAsk the author.'
+          and d.get('copyright') == '(c) 2026 Probe Author second line', 'license, license_note (lines kept) and copyright (one line) are passed on')
+    tp = d.get('third_party', [])
+    check(tp == [{'name': 'Lib', 'license': 'MIT', 'version': '1.2', 'copyright': '(c) Lib people', 'url': 'https://lib.example.org', 'note': 'n'},
+                 {'name': 'Bare', 'license': None}], f'third_party: complete parts kept, a part without a name left out  [{tp}]')
+    check(d.get('license_text_size') == len('Licence text\nline two') and 'license_text' not in d, 'the licence text is announced by size only')
+    st, h, body, log = w.request('/api/v1/games/bridged.probe.lic?license_text=1', options=U)
+    d = json.loads(body) if st == 200 else {}
+    check(d.get('license_text') == 'Licence text\nline two', 'and sent with ?license_text=1')
+    st, h, body, log = w.request('/api/v1/games/bridged.probe.lic?prepare=1', options=U)
+    d = json.loads(body) if st == 200 else {}
+    if check(bool(d.get('full')), 'an item with licence details builds'):
+        pkg = os.path.join(w.cache, 'pkg', os.path.basename(d['full']['url']))
+        probs, man, names = pinbridge.verify_package(pkg, d['full']['sha256'], d['full']['size'])
+        check(not probs and man.get('license_note') and man.get('copyright') and len(man.get('third_party', [])) == 2
+              and [x['type'] for x in man.get('links', [])] == ['website', 'website', 'source', 'other'] and 'license_text' not in man,
+              'its manifest carries license_note, copyright, third_party and links (the text stays with the store)' + (': ' + '; '.join(probs) if probs else ''))
 
 
 def _put_port(w, port):
@@ -424,6 +465,11 @@ def live(tmp):
                         '--work', os.path.join(tmp, 'hh-card'), '--item', 'pocket-dragster', '--fetch'], capture_output=True, text=True)
     print('    ' + r.stdout.strip().replace('\n', '\n    '))
     check(r.returncode == 0, 'pin bridge test (catalogue, one GPL-3.0-only entry fetched and packaged; removed with the temporary folder)')
+    print('7. PICO-8 carts on GitHub, live (GitHub allows 10 searches a minute without an account)')
+    r = subprocess.run([sys.executable, os.path.join(SDK, 'tools', 'pin.py'), 'bridge', 'test', os.path.join(SDK, 'apps', 'bridges', 'pico8-github'),
+                        '--work', os.path.join(tmp, 'p8gh-card'), '--item', 'lunardefense-p8-1208649621', '--fetch'], capture_output=True, text=True)
+    print('    ' + r.stdout.strip().replace('\n', '\n    '))
+    check(r.returncode == 0 and 'content/lunardefense-p8.p8' in r.stdout, 'pin bridge test (catalogue, one MIT cart fetched and packaged; removed with the temporary folder)')
 
 
 def main():

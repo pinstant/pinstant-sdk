@@ -1,0 +1,26 @@
+{
+  "id": "org.pinstant.bridge.pico8-github",
+  "type": "bridge",
+  "title": "PICO-8 carts on GitHub",
+  "version": 2,
+  "version_name": "1.0.1",
+  "creator": { "id": "pinstant", "name": "Pinstant" },
+  "description": "PICO-8 games whose authors publish them as open-source repositories on GitHub. The games are not part of this store and are not made or checked by Pinstant: they are other people's work, hosted on GitHub, a third-party site. They need the PICO-8 engine (org.pinstant.engine.pico8).\n\nWhat it shows: public GitHub repositories tagged pico-8 whose main language is Lua and whose licence GitHub recognises as an open licence (MIT, GPL, Apache, BSD, MPL, Zlib, CC0, CC BY and similar). Repositories with no licence, or one GitHub cannot identify, are left out. Each item shows its author, the licence and its copyright line, a link to the repository, the licence text and the author's page. The licence is the repository's: if a cart's music or art is under other terms, the repository says so. Some repositories are tools rather than games; one without a cart file says so and cannot be installed.\n\nWhat it contacts and downloads: your console talks to api.github.com (the catalogue), raw.githubusercontent.com (the cart file and the licence text) and avatars.githubusercontent.com (pictures) only. When you install an item it downloads that one .p8 or .p8.png file straight from GitHub. Nothing about what you browse or install through this bridge is sent to the Pinstant store. GitHub allows 10 catalogue searches a minute and 60 other requests an hour from one address without an account; the bridge keeps what it has read for a while to stay under that.\n\nPICO-8 is a trademark of Lexaloffle Games; this bridge is not connected with Lexaloffle or GitHub. The bridge script itself is MIT.",
+  "license": "MIT",
+  "media": { "icon": "media/icon.png", "hero": "media/hero.png", "logo": "media/logo.png", "card": "media/card.png" },
+  "links": [
+    { "type": "website", "url": "https://github.com/topics/pico-8", "label": "pico-8 on GitHub" },
+    { "type": "docs", "url": "https://docs.github.com/en/rest/search/search", "label": "GitHub search API" }
+  ],
+  "bridge": {
+    "api": 1,
+    "script": "bridge.lua",
+    "delivers": ["data"],
+    "formats": ["pico8"],
+    "id_prefix": "bridged.p8gh",
+    "hosts": ["api.github.com", "raw.githubusercontent.com", "avatars.githubusercontent.com"],
+    "folders": [],
+    "check_hours": 72,
+    "max_item_mb": 2
+  }
+}

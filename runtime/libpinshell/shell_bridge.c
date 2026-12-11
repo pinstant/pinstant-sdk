@@ -41,6 +41,7 @@
 #endif
 #define SB_MEM       (8u << 20)         // script memory per bridge
 #define SB_RUN_MS    1                  // script run time per frame
+#define SB_DATA_MS   4                  // package building / handing over per frame (64 KiB card steps)
 #define SB_KNOWN     PINSYS_MAX_STORES  // bridges we keep health / check times for
 // Host tests only (tests/host/run_shell_bridge_tests.py): let a bridge reach
 // http:// and loopback addresses. Never defined in a product build.
@@ -233,6 +234,7 @@ static struct sb_bridge *sb_open(const char *id, char *err, size_t errcap)
     env.store_url = sb->url;
     env.mem_bytes = SB_MEM;
     env.poll_run_ms = SB_RUN_MS;
+    env.poll_data_ms = SB_DATA_MS;
     env.log = sb_log;
     env.unsafe_allow_private = PIN_SHELL_BRIDGE_TEST_UNSAFE;
     folders_setup(sb, info, &env);

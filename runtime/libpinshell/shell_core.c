@@ -592,6 +592,151 @@ int pin_shell_app_get(int i, struct pin_app_info *o)
     return 0;
 }
 
+// ---- licence and links (pin_shell.h)
+const char *pin_shell_link_label(const char *type)
+{
+    static const char *const k[][2] = {
+        { "website", "Website" }, { "source", "Source code" }, { "license", "Licence text" }, { "licence", "Licence text" },
+        { "author", "Author" }, { "support", "Support" }, { "issues", "Report a problem" }, { "docs", "Documentation" },
+        { "community", "Community" }, { "donate", "Donate" },
+    };
+    for (unsigned i = 0; type && i < sizeof k / sizeof k[0]; i++) if (!strcmp(type, k[i][0])) return k[i][1];
+    return "Link";
+}
+
+void ps_parse_licence(const char *js, const json_tok_t *t, int n, int obj, struct pin_licence *o)
+{
+    memset(o, 0, sizeof *o);
+    json_get_str(js, t, n, obj, "license", o->license, sizeof o->license);
+    json_get_str(js, t, n, obj, "license_note", o->note, sizeof o->note);
+    json_get_str(js, t, n, obj, "copyright", o->copyright, sizeof o->copyright);
+    int64_t v;
+    if (!json_get_int(js, t, n, obj, "license_text_size", &v) && v > 0) o->text_size = v > 0x7fffffff ? 0x7fffffff : (int)v;
+    int lk = json_obj_get(js, t, n, obj, "links");
+    for (int k = 0; lk >= 0 && t[lk].type == JSON_ARR && k < t[lk].size && o->n_links < PIN_LICENCE_MAX_LINKS; k++) {
+        int e = json_arr_get(t, n, lk, k);
+        struct pin_licence_link *L = &o->links[o->n_links];
+        if (e < 0 || t[e].type != JSON_OBJ) continue;
+        memset(L, 0, sizeof *L);
+        char url[600] = "";
+        json_get_str(js, t, n, e, "type", L->type, sizeof L->type);
+        json_get_str(js, t, n, e, "label", L->label, sizeof L->label);
+        json_get_str(js, t, n, e, "url", url, sizeof url);
+        // only whole http(s) addresses: a cut-off one would make a QR code that leads somewhere else
+        if (strlen(url) >= sizeof L->url || (strncmp(url, "https://", 8) && strncmp(url, "http://", 7))) continue;
+        snprintf(L->url, sizeof L->url, "%s", url);
+        if (!L->type[0]) snprintf(L->type, sizeof L->type, "website");
+        if (!L->label[0]) snprintf(L->label, sizeof L->label, "%s", pin_shell_link_label(L->type));
+        o->n_links++;
+    }
+    int tp = json_obj_get(js, t, n, obj, "third_party");
+    for (int k = 0; tp >= 0 && t[tp].type == JSON_ARR && k < t[tp].size; k++) {
+        int e = json_arr_get(t, n, tp, k);
+        if (e < 0 || t[e].type != JSON_OBJ) continue;
+        struct pin_licence_part P;
+        memset(&P, 0, sizeof P);
+        json_get_str(js, t, n, e, "name", P.name, sizeof P.name);
+        json_get_str(js, t, n, e, "version", P.version, sizeof P.version);
+        json_get_str(js, t, n, e, "license", P.license, sizeof P.license);
+        json_get_str(js, t, n, e, "copyright", P.copyright, sizeof P.copyright);
+        char url[600] = "";
+        json_get_str(js, t, n, e, "url", url, sizeof url);
+        if (strlen(url) < sizeof P.url && (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)))
+            snprintf(P.url, sizeof P.url, "%s", url);
+        if (!P.name[0]) continue;
+        o->parts_total++;
+        if (o->n_parts < PIN_LICENCE_MAX_PARTS) o->parts[o->n_parts++] = P;
+    }
+}
+
+// The files of an installed app's licenses/ folder (card first, then the built-in apps).
+struct lic_files { int n; uint64_t bytes; char name[16][64]; };
+static void lic_cb(const char *name, int is_dir, uint64_t size, void *ctx)
+{
+    struct lic_files *f = ctx;
+    if (is_dir || !name[0] || name[0] == '.' || strlen(name) >= sizeof f->name[0] || f->n >= 16) return;
+    snprintf(f->name[f->n++], sizeof f->name[0], "%s", name);
+    f->bytes += size;
+}
+static int lic_list(const char *id, struct lic_files *f, int *root, char *dir, size_t dn)
+{
+    memset(f, 0, sizeof *f);
+    *root = PSA_ROOT_CARD;
+    snprintf(dir, dn, GAMES_DIR "/%s/licenses", id);
+    if (psa_list(*root, dir, lic_cb, f) < 0 || !f->n) {
+        memset(f, 0, sizeof *f);
+        *root = PSA_ROOT_APPS;
+        snprintf(dir, dn, "%s/licenses", id);
+        if (psa_list(*root, dir, lic_cb, f) < 0) f->n = 0;
+    }
+    // the package's own licence first, the rest by name
+    for (int i = 0; i < f->n; i++)
+        for (int j = i + 1; j < f->n; j++) {
+            int li = !strncmp(f->name[i], "LICENSE", 7) || !strncmp(f->name[i], "LICENCE", 7) || !strncmp(f->name[i], "COPYING", 7);
+            int lj = !strncmp(f->name[j], "LICENSE", 7) || !strncmp(f->name[j], "LICENCE", 7) || !strncmp(f->name[j], "COPYING", 7);
+            if (lj > li || (lj == li && strcmp(f->name[j], f->name[i]) < 0)) {
+                char tmp[64];
+                memcpy(tmp, f->name[i], sizeof tmp); memcpy(f->name[i], f->name[j], sizeof tmp); memcpy(f->name[j], tmp, sizeof tmp);
+            }
+        }
+    return f->n;
+}
+
+int pin_shell_app_licence(int i, struct pin_licence *o)
+{
+    apps_ensure();
+    if (!o || i < 0 || i >= n_apps) return -1;
+    memset(o, 0, sizeof *o);
+    const char *id = apps[i].info.id;
+    char p[200];
+    size_t len = 0;
+    snprintf(p, sizeof p, GAMES_DIR "/%s/manifest.json", id);
+    char *js = psa_read(PSA_ROOT_CARD, p, &len);
+    if (!js) {
+        snprintf(p, sizeof p, "%s/manifest.json", id);
+        js = psa_read(PSA_ROOT_APPS, p, &len);
+    }
+    if (js) {
+        int max = (int)(len / 2) + 64;
+        json_tok_t *t = malloc(sizeof *t * (size_t)max);
+        int n = t ? json_parse(js, len, t, max) : -1;
+        if (n > 0 && t[0].type == JSON_OBJ) ps_parse_licence(js, t, n, 0, o);
+        free(t);
+        free(js);
+    }
+    struct lic_files f;
+    int root;
+    if (lic_list(id, &f, &root, p, sizeof p)) o->text_size = f.bytes > 0x7fffffff ? 0x7fffffff : (int)f.bytes;
+    else o->text_size = 0;
+    return 0;
+}
+
+int pin_shell_app_licence_text(int i, char *buf, int cap)
+{
+    apps_ensure();
+    if (!buf || cap < 2 || i < 0 || i >= n_apps) return -1;
+    struct lic_files f;
+    int root, at = 0;
+    char dir[200], p[280];
+    buf[0] = 0;
+    if (!lic_list(apps[i].info.id, &f, &root, dir, sizeof dir)) return 0;
+    for (int k = 0; k < f.n && at < cap - 1; k++) {
+        size_t len = 0;
+        snprintf(p, sizeof p, "%s/%s", dir, f.name[k]);
+        char *tx = psa_read(root, p, &len);
+        if (!tx) continue;
+        if (f.n > 1) at += snprintf(buf + at, (size_t)(cap - at), "%s%s\n\n", at ? "\n\n" : "", f.name[k]);
+        if (at > cap - 1) at = cap - 1;
+        size_t room = (size_t)(cap - 1 - at);
+        if (len > room) len = room;
+        memcpy(buf + at, tx, len);
+        at += (int)len;
+        buf[at] = 0;
+        free(tx);
+    }
+    return at;
+}
+
 int ps_app_title(const char *id, char *title, int n)
 {
     for (int i = 0; i < n_apps; i++)

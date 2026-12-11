@@ -6,12 +6,13 @@ runs the script under limits and answers the same requests a real store
 answers, so the console's store screens, installer and update checks work
 with it unchanged.
 
-Two bridges ship as examples:
+Three bridges ship as examples:
 
 | Bridge | Source | Network |
 |---|---|---|
 | `apps/bridges/folder` | Game files in a folder the user chose | none |
 | `apps/bridges/homebrew-hub` | [Homebrew Hub](https://hh.gbdev.io), the gbdev community's homebrew archive | `hh3.gbdev.io` only |
+| `apps/bridges/pico8-github` | Open-source PICO-8 games on GitHub (search API, no account) | `api.github.com`, `raw.githubusercontent.com`, `avatars.githubusercontent.com` |
 
 Status: **Phase 1**. A bridge is a package (`"type": "bridge"`) that
 installs like anything else. Once installed, the dashboard lists it as a
@@ -123,17 +124,23 @@ An **item** is a table:
 | `format` | Required; one of `bridge.formats`. |
 | `version` | Integer >= 1 that grows when the content changes (a date as `20261111`, a file time). Default 1. |
 | `version_name`, `creator`, `license`, `section`, `description`, `size`, `tags` | Optional, shown as given. `license` is shown when the source states one. |
-| `home` | Optional `https://` link. |
+| `home` | Optional `https://` link: the item's first link, of type `website`. |
+| `license_note`, `copyright` | Optional; shown on the store page and kept in the manifest. A note is at most 1000 bytes (lines kept), a copyright one line of at most 500. Read for `detail()` only. |
+| `license_text` | Optional full licence text, at most 64 KiB. The store detail announces its size (`license_text_size`) and sends it with `?license_text=1`; it is not put in the package (a bridged package holds `content/` and art only). |
+| `links` | Optional list of `{type, url, label?}`, at most 16 with `home`. `type` is one of `website`, `source`, `license`, `author`, `support`, `issues`, `docs`, `community`, `donate`, `other` (anything else becomes `other`, `homepage` becomes `website`). A link that is not a whole `https://` address under 256 characters is left out (the console shows links as QR codes), and so is a repeat. |
+| `third_party` | Optional list of `{name, license?, version?, copyright?, url?, note?}`, at most 64; one without a `name` is left out. |
 | `art` | Optional `{ icon=, card=, hero=, logo=, cover= }` addresses. Only addresses on the bridge's declared hosts are passed on. |
 
 Any other field is ignored. An item that breaks a rule is dropped and the
-reason is logged; the rest of the page is kept.
+reason is logged; the rest of the page is kept. A licence detail that breaks
+a rule is left out, never the item.
 
 ### What the script can call
 
 | Call | Result |
 |---|---|
 | `http.get(url [, {max = bytes}])` | `{status, body, content_type}`, or `nil, message`. HTTPS, declared hosts, public addresses; at most 2 MiB (lower with `max`); 20 s; up to 3 redirects, each re-checked; 48 requests per call of `list`/`detail`/`fetch`. The script waits; the console does not. |
+| `http.head(url)` | `{status, size, content_type}` (`size` = the stated Content-Length, -1 when none), or `nil, message`. Same rules as `http.get`; no body. For sizes a catalogue does not give (store pages show an item's `size`). Shells from before it have no `http.head`: check `if http.head then`. |
 | `files.list(folder [, subfolder])` | `{ {name, stem, ext, size, mtime, dir}, ... }`, or `nil, message`. At most 5,000 entries. |
 | `files.read(folder, path [, max])` | Text, or `nil, message`. At most 1 MiB. |
 | `cache.get(key [, max_age_seconds])`, `cache.put(key, text)` | The bridge's own cache: 256 KiB a value, 512 values. |
@@ -289,7 +296,7 @@ In the shell (`shell_bridge.c`):
 | Open bridges | at most 4 script states; the least recently used is closed for a fifth |
 | Idle close | 60 s without a request |
 | Script memory | 8 MiB per bridge |
-| Time per frame | about 1 ms of script and packaging work, for one bridge per frame in turn |
+| Time per frame | about 1 ms of script work and 4 ms of package building or handing over (64 KiB card steps), for one bridge per frame in turn |
 | Game launch | every bridge is closed first, so a game gets the memory |
 | Offline | a bridge with no `hosts` works without a network; one with hosts shows as offline |
 | Errors | script error: 502 with the message; too slow: 504. The store screens show the text, and the bridge is marked as failing until a request succeeds |
@@ -359,7 +366,7 @@ the files it added:
   "requires": { "format": "gb" },
   "content": ["content/pocket-dragster.gb"],
   "tags": ["racing", "arcade"],
-  "links": [ { "type": "homepage", "url": "https://hh.gbdev.io/game/pocket-dragster" } ],
+  "links": [ { "type": "website", "url": "https://hh.gbdev.io/game/pocket-dragster" } ],
   "bridge": { "id": "org.pinstant.bridge.homebrew-hub", "store_id": "522a3b0f-...", "source_id": "pocket-dragster" },
   "files": [ { "path": "content/pocket-dragster.gb", "size": 32768, "sha256": "..." } ]
 }

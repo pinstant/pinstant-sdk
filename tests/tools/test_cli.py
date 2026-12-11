@@ -344,6 +344,74 @@ def test_pinctl_pair_status_ls(capsys, monkeypatch):
         srv.shutdown()
 
 
+class FakeOverlayConsole(BaseHTTPRequestHandler):
+    """Opens the overlay on navigate; its plane shows only a few list calls later
+    (the kernel's first overlay frame comes at the program's next pause point)."""
+    log = []
+    open_at = None     # list calls left before the plane shows; None = closed
+
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_GET(self):
+        cls = FakeOverlayConsole
+        cls.log.append(('GET', self.path))
+        if self.path == '/v1/screenshot?list=1':
+            planes = [{'plane': 0, 'overlay': -1, 'src': [1920, 1080], 'pos': [0, 0], 'size': [1920, 1080], 'alpha': 4095}]
+            if cls.open_at is not None:
+                if cls.open_at > 0:
+                    cls.open_at -= 1
+                else:
+                    planes.append({'plane': 1, 'overlay': 3, 'src': [560, 1080], 'pos': [1360, 0],
+                                   'size': [560, 1080], 'alpha': 4095})
+            return self._send(200, {'ok': True, 'planes': planes})
+        self._send(404, {'error': 'no'})
+
+    def do_POST(self):
+        cls = FakeOverlayConsole
+        n = int(self.headers.get('Content-Length') or 0)
+        body = json.loads(self.rfile.read(n) or b'{}')
+        cls.log.append(('POST', self.path, body))
+        if self.path == '/v1/debug/navigate':
+            cls.open_at = None if body['target'] == 'overlay.close' else 3
+            return self._send(200, {'ok': True, 'accepted': True, 'serial': 0})
+        if self.path == '/v1/input/key':
+            return self._send(200, {'ok': True})
+        self._send(404, {'error': 'no'})
+
+    def log_message(self, *a):
+        pass
+
+
+def test_pinctl_ui_overlay_waits_for_the_panel(capsys, monkeypatch):
+    """Keys sent right after `ui overlay.game` were dropped: pinctl returns only once
+    the overlay's plane is up (its first frame ran), so the next key reaches it."""
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), FakeOverlayConsole)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        pc = load('pinctl_overlay', PINCTL)
+        monkeypatch.setattr(pc, 'PORT', srv.server_address[1])
+        monkeypatch.setenv('PINCTL_TOKEN', 'tok-1')
+        FakeOverlayConsole.log = []
+        assert pc.main(['--host', '127.0.0.1', 'ui', 'overlay.game']) in (0, None)
+        assert pc.main(['--host', '127.0.0.1', 'key', 'down']) in (0, None)
+        out = capsys.readouterr().out
+        assert 'accepted: overlay.game' in out and 'not seen' not in out
+        lists = [e for e in FakeOverlayConsole.log if e[:2] == ('GET', '/v1/screenshot?list=1')]
+        assert len(lists) == 4                                   # three without the plane, then with it
+        assert FakeOverlayConsole.log[-1][:2] == ('POST', '/v1/input/key')   # the key only after the plane
+        FakeOverlayConsole.log = []
+        assert pc.main(['--host', '127.0.0.1', 'ui', 'overlay.close']) in (0, None)
+        assert len([e for e in FakeOverlayConsole.log if e[0] == 'GET']) == 1   # gone at the first look
+    finally:
+        srv.shutdown()
+
+
 def test_pinctl_unpaired_is_a_clean_error(monkeypatch):
     pc = load('pinctl_unpaired', PINCTL)
     with pytest.raises(SystemExit) as e:

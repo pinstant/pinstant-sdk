@@ -33,10 +33,11 @@ extern const struct pin_abi *__pin_abi;
 #define BR_CACHE_PKG_MAX   (256ull << 20)  // built packages kept (env.cache_max_bytes overrides)
 #define BR_CACHE_PKG_COUNT 200
 #define BR_CACHE_MANIFESTS 512
-#define BR_IO_CHUNK        (16u << 10)     // file bytes handed over (or built) per step
+#define BR_IO_CHUNK        (64u << 10)     // file bytes handed over (or built) per step
 #define BR_IDLE_MS         60000
 #define BR_REQ_WALL_MS     120000          // a whole request, waits included
 #define BR_POLL_RUN_MS     3               // script run time in one pin_bridge_poll() (env.poll_run_ms overrides)
+#define BR_POLL_DATA_MS    4               // package building / handing over in one poll (env.poll_data_ms overrides)
 
 // ---- growable byte buffer (C heap) ----
 struct sb { char *p; size_t n, cap; int fail; };
@@ -69,6 +70,13 @@ char *br_read_all(uint32_t root, const char *path, size_t max, size_t *len);    
 int   br_write_all(uint32_t root, const char *path, const void *d, size_t n);   // via <path>.pin-tmp + rename
 
 // ---- one item, as a script describes it ----
+// Licence details of an item (docs/packaging.md, docs/marketplace-api.md).
+// Read for detail() only; a list answer does not carry them.
+#define BR_MAX_LINKS       16
+#define BR_MAX_THIRD       64
+#define BR_LICENSE_TEXT    (64 * 1024)
+struct br_link  { char type[16], label[64], url[256]; };
+struct br_third { char name[64], license[64], version[32], copyright[256], url[256], note[320]; };
 struct br_item {
     char id[56], title[64], format[33], version_name[32], creator[64], license[64], section[48], home[256];
     int  version;
@@ -76,7 +84,14 @@ struct br_item {
     char *description;                // malloc'd or 0
     char tags[10][33]; int n_tags;
     char art[5][512];                 // icon, hero, logo, card, cover (declared hosts only)
+    char *license_note, *copyright, *license_text;     // malloc'd or 0
+    struct br_link  *links;  int n_links;              // malloc'd or 0; https only, known types
+    struct br_third *third;  int n_third;              // malloc'd or 0
 };
+// The link types a store page knows; anything else is "other", "homepage" is "website".
+const char *br_link_type(const char *t);
+// The licence fields and links of an item as JSON members (store detail or manifest).
+void br_licence_json(struct sb *o, const struct br_item *it, int store);
 void br_item_free(struct br_item *it);
 
 // ---- package builder (bridge_pkg.c) ----
@@ -123,7 +138,8 @@ struct br_fetch {
     http_req r;
     struct pin_bridge *b;
     char   url[2100], location[2100], ctype[64], err[160];
-    int    redirects, done, failed, to_file, fd, status, restart;
+    int    redirects, done, failed, to_file, fd, status, restart, head;
+    int64_t length;                   // Content-Length of the final answer, -1 = none
     struct sb body;
     uint64_t cap, got;
     sha256_ctx sha;
@@ -144,7 +160,7 @@ struct br_job {
     struct br_fetch *fx;              // the fetch the task waits for
     // parameters
     char   id[56], query[128], section[64], format[33];
-    int    page, per_page, prepare, prepare_newer, from, version, want_game;
+    int    page, per_page, prepare, prepare_newer, from, version, want_game, want_license_text;
     // list state
     struct br_item *items; int n_items, cap_items;
     int    spage, spage_end, pages, total;

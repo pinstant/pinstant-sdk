@@ -52,6 +52,7 @@ struct pin_bridge_env {
                                               // before phase 1 never send ?prepare=1)
     size_t      mem_bytes;                    // script memory cap; 0 = the runtime's default (16 MiB)
     uint32_t    poll_run_ms;                  // script run time per pin_bridge_poll(); 0 = 3
+    uint32_t    poll_data_ms;                 // building and handing over a package per poll; 0 = 4
     uint64_t    cache_max_bytes;              // built packages kept in cache_dir; 0 = 256 MiB
     const char *installed_dir;                // where items are installed ("<dir>/<item id>/manifest.json"), so
                                               // an installed version's manifest can be served after the cache

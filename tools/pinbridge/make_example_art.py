@@ -1,4 +1,4 @@
-# Original art for the two example bridges: drawn here from rectangles, no third-party artwork.
+# Original art for the example bridges: drawn here from rectangles, no third-party artwork.
 # Font: Plus Jakarta Sans (OFL-1.1), from the kernel tree.
 import sys
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -26,6 +26,8 @@ CART = ["..kkkkkkkkkk..", ".kggggggggggk.", ".kgllllllllgk.", ".kglddddddlgk.", 
         ".kggggggggggk.", ".kgg.gg.gg.gk.", ".kggggggggggk.", ".kkk......kkk.", "...kkkkkkkk..."]
 FOLDER = ["................", ".yyyyyy.........", ".yooooyyyyyyyy..", ".yoooooooooooy..", ".yffffffffffffy.", ".yffffffffffffy.", ".yffffffffffffy.",
           ".yffffffffffffy.", ".yffffffffffffy.", ".yffffffffffffy.", ".yyyyyyyyyyyyyy.", "................"]
+CODE = ["..............", "..bb......bb..", ".bb........bb.", "bb...tttt...bb", "b............b", "bb..tttttt..bb", ".bb........bb.",
+        "..bb......bb..", "..............", "..............", "..............", ".............."]
 def pix(im, rows, x0, y0, s, pal, shadow=True):
     d = ImageDraw.Draw(im, "RGBA")
     for pas in ((1, 0) if shadow else (0,)):
@@ -38,6 +40,8 @@ def pix(im, rows, x0, y0, s, pal, shadow=True):
 THEMES = {
  "homebrew-hub": dict(a=(22, 34, 58), b=(92, 44, 110), title="Homebrew Hub", tag="Store Bridge",
     pics=[(MUG, {"w": (245, 240, 230), "c": (196, 122, 60), "s": (255, 255, 255, 150)}), (CART, {"k": (40, 44, 60), "g": (150, 156, 176), "l": (92, 110, 84), "d": (176, 204, 120)})]),
+ "pico8-github": dict(a=(29, 43, 83), b=(126, 37, 83), title="PICO-8 carts on GitHub", tag="Store Bridge",
+    pics=[(CODE, {"b": (41, 173, 255), "t": (255, 236, 39)}), (CART, {"k": (0, 0, 0), "g": (194, 195, 199), "l": (255, 0, 77), "d": (255, 163, 0)})]),
  "folder": dict(a=(18, 44, 52), b=(30, 88, 96), title="Game files folder", tag="Store Bridge",
     pics=[(FOLDER, {"y": (214, 158, 46), "o": (244, 196, 88), "f": (250, 214, 120)}), (CART, {"k": (40, 44, 60), "g": (150, 156, 176), "l": (92, 110, 84), "d": (176, 204, 120)})]),
 }
@@ -63,6 +67,6 @@ def build(name, out):
     tmp = Image.alpha_composite(tmp, sh); ImageDraw.Draw(tmp).text((20, 98), t["title"], font=f, fill=(255, 255, 255, 255))
     tmp.crop(tmp.getbbox()).save(f"{out}/logo.png")
 import os
-for n in THEMES:
+for n in (sys.argv[2:] or THEMES):
     os.makedirs(n, exist_ok=True); build(n, n)
     print(n, {k: Image.open(f"{n}/{k}.png").size for k in ("icon", "hero", "card", "logo")})

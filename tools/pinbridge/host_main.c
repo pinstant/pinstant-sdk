@@ -17,6 +17,9 @@
 //   --no-net             no outbound network
 //   --cache-max BYTES    cap of the built-package cache
 //   --poll-ms N          script run time per poll (the shell uses 1)
+//   --data-ms N          package building / handing over per poll (the shell uses 4)
+//   --frame-ms N         wait N ms between polls, like the shell's frames (default 1);
+//                        the summary then reports the number of polls
 //   --mem BYTES          script memory cap
 //   --unsafe-private     tests only: allow http:// and private addresses
 //
@@ -97,7 +100,7 @@ int main(int argc, char **argv)
     struct pin_bridge_env env;
     struct pin_bridge_folder folders[PIN_BRIDGE_MAX_FOLDERS];
     static char fname[PIN_BRIDGE_MAX_FOLDERS][64];
-    int a = 1, net = 1;
+    int a = 1, net = 1, frame_ms = 1;
     memset(&env, 0, sizeof env);
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
@@ -116,6 +119,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[a], "--no-net")) net = 0;
         else if (!strcmp(argv[a], "--cache-max") && a + 1 < argc) env.cache_max_bytes = strtoull(argv[++a], 0, 10);
         else if (!strcmp(argv[a], "--poll-ms") && a + 1 < argc) env.poll_run_ms = (uint32_t)atoi(argv[++a]);
+        else if (!strcmp(argv[a], "--data-ms") && a + 1 < argc) env.poll_data_ms = (uint32_t)atoi(argv[++a]);
+        else if (!strcmp(argv[a], "--frame-ms") && a + 1 < argc) frame_ms = atoi(argv[++a]);
         else if (!strcmp(argv[a], "--mem") && a + 1 < argc) env.mem_bytes = (size_t)strtoull(argv[++a], 0, 10);
         else if (!strcmp(argv[a], "--unsafe-private")) env.unsafe_allow_private = 1;
         else { fprintf(stderr, "unknown option %s\n", argv[a]); return 2; }
@@ -153,11 +158,15 @@ int main(int argc, char **argv)
     r.on_data = on_data;
     r.on_done = on_done;
     if (pin_bridge_request(b, &r) != PIN_BRIDGE_OK) { fprintf(stderr, "bridge: request not started\n"); return 1; }
+    unsigned polls = 0;
+    uint64_t t_start = __pin_abi->time_us();
     while (!done) {
         pin_bridge_poll(b);
         http_poll();
-        if (!done) __pin_abi->time_sleep_us(1000);
+        polls++;
+        if (!done) __pin_abi->time_sleep_us((uint64_t)(frame_ms > 0 ? frame_ms : 1) * 1000);
     }
+    fprintf(stderr, "bridge: %u polls, %llu ms\n", polls, (unsigned long long)((__pin_abi->time_us() - t_start) / 1000));
     size_t peak = 0;
     pin_bridge_script_memory(b, &peak);
     pin_bridge_spin_down(b);

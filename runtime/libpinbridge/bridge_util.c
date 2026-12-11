@@ -297,5 +297,71 @@ int br_write_all(uint32_t root, const char *path, const void *d, size_t n)
 void br_item_free(struct br_item *it)
 {
     free(it->description);
-    it->description = 0;
+    free(it->license_note);
+    free(it->copyright);
+    free(it->license_text);
+    free(it->links);
+    free(it->third);
+    it->description = it->license_note = it->copyright = it->license_text = 0;
+    it->links = 0; it->third = 0;
+    it->n_links = it->n_third = 0;
+}
+
+const char *br_link_type(const char *t)
+{
+    static const char *const known[] = { "website", "source", "license", "author", "support", "issues",
+                                         "docs", "community", "donate", "other" };
+    if (!t || !t[0]) return "other";
+    if (!strcmp(t, "homepage")) return "website";
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++) if (!strcmp(t, known[i])) return known[i];
+    return "other";
+}
+
+// ---------------------------------------------------------------- licence
+static void opt_json(struct sb *o, const char *key, const char *v, int store)
+{
+    if (!(v && v[0]) && !store) return;
+    sb_fmt(o, ",\"%s\":", key);
+    if (v && v[0]) sb_json(o, v); else sb_str(o, "null");
+}
+
+// The licence fields of an item, each as ,"key":value. store: the shape of a
+// store detail (every key, null / [] when empty); else a manifest's (only
+// what the item has). The links list is the item's home ("website") and links[].
+void br_licence_json(struct sb *o, const struct br_item *it, int store)
+{
+    opt_json(o, "license_note", it->license_note, store);
+    opt_json(o, "copyright", it->copyright, store);
+    if (store || it->n_third) {
+        sb_str(o, ",\"third_party\":[");
+        for (int i = 0; i < it->n_third; i++) {
+            const struct br_third *p = &it->third[i];
+            if (i) sb_str(o, ",");
+            sb_str(o, "{\"name\":"); sb_json(o, p->name);
+            sb_str(o, ",\"license\":"); if (p->license[0]) sb_json(o, p->license); else sb_str(o, "null");
+            if (p->version[0])   { sb_str(o, ",\"version\":");   sb_json(o, p->version); }
+            if (p->copyright[0]) { sb_str(o, ",\"copyright\":"); sb_json(o, p->copyright); }
+            if (p->url[0])       { sb_str(o, ",\"url\":");       sb_json(o, p->url); }
+            if (p->note[0])      { sb_str(o, ",\"note\":");      sb_json(o, p->note); }
+            sb_str(o, "}");
+        }
+        sb_str(o, "]");
+    }
+    // links: from the licence details when read, else just the home address
+    if (store || it->n_links || it->home[0]) {
+        sb_str(o, ",\"links\":[");
+        if (it->n_links) {
+            for (int i = 0; i < it->n_links; i++) {
+                const struct br_link *l = &it->links[i];
+                if (i) sb_str(o, ",");
+                sb_str(o, "{\"type\":"); sb_json(o, l->type);
+                sb_str(o, ",\"url\":"); sb_json(o, l->url);
+                if (l->label[0]) { sb_str(o, ",\"label\":"); sb_json(o, l->label); }
+                sb_str(o, "}");
+            }
+        } else if (it->home[0]) {
+            sb_str(o, "{\"type\":\"website\",\"url\":"); sb_json(o, it->home); sb_str(o, "}");
+        }
+        sb_str(o, "]");
+    }
 }

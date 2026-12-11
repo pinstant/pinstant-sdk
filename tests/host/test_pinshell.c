@@ -131,6 +131,19 @@ static void t_store(const char *want)
         printf("  detail: \"%s\", %d link(s), %d shot(s), video %s\n  %.80s...\n", d.s.title, d.n_links, d.n_shots,
                d.video_url, d.description);
         check(d.description[0] != 0, "detail description");
+#ifdef PIN_SHELL_HAS_LICENCE
+        static struct pin_licence lic;
+        static char ltx[4096];
+        int lr = pin_shell_store_licence(0, want, &lic);
+        check(lr == 0, "licence and links come with the detail");
+        if (lr == 0) {
+            int tn = pin_shell_store_licence_text(0, want, ltx, sizeof ltx);
+            printf("  licence: \"%s\", %d link(s), %d part(s), text %d bytes (read %d)\n", lic.license, lic.n_links, lic.n_parts, lic.text_size, tn);
+            for (int i = 0; i < lic.n_links; i++) printf("    %s (%s): %s\n", lic.links[i].label, lic.links[i].type, lic.links[i].url);
+            check(lic.n_links == d.n_links || lic.n_links == PIN_LICENCE_MAX_LINKS || d.n_links == PIN_SHELL_MAX_LINKS, "same links as the detail");
+            check(tn == (lic.text_size < (int)sizeof ltx - 1 ? lic.text_size : (int)sizeof ltx - 1), "licence text read");
+        }
+#endif
         if (d.n_shots > 0) {
             WAIT((pin_shell_store_detail(want, &d), d.shots[0].pixels != 0), 20000);
             printf("  screenshot 0: %dx%d\n", d.shots[0].w, d.shots[0].h);

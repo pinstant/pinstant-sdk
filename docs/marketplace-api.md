@@ -219,7 +219,9 @@ may only have a legacy `icon_url`/`card_url`.
 
 Everything in the summary plus `media` (below) and: `description`, `links` (`[{type,url,label?}]`;
 `type: "source"` is the source code), `screenshots` (`[{url,caption}]`),
-`video_url`, `banner_url`, `license` (SPDX), `license_note`, `permissions`,
+`video_url`, `banner_url`, `license` (SPDX), `license_note`, `copyright` (one line or null),
+`third_party` (`[{name,license,version?,copyright?,url?,note?}]`, `[]` when none),
+`license_text_size` (bytes; the text itself as `license_text` only with `?license_text=1`), `permissions`,
 `sdk_api`, `sdk_version`, `installed_size`, `full` (`{version,url,size,sha256}`),
 `versions` (`[{version,version_name,size,sha256,sdk_api,sdk_version,license,type,permissions,status,published}]`).
 
@@ -462,7 +464,7 @@ Anyone with an account can publish. The steps:
 |---|---|---|
 | `POST /api/v1/publish/creators` | `{"id","name","bio"?,"url"?,"links"?:[{"type","url"}]}` | creator; registers a free id or edits one you own (`403 creator_taken` otherwise) |
 | `GET /api/v1/publish/creators` | | creators you own |
-| `POST /api/v1/publish/games` | `{"id","title","creator":{"id","name"?},"category","age_rating":{"system","value"},"description","links","license","license_note","video_url"}` | game detail; creates the game, or edits it (only fields you send change) |
+| `POST /api/v1/publish/games` | `{"id","title","creator":{"id","name"?},"category","age_rating":{"system","value"},"description","links","license","license_note","copyright","license_text","third_party","video_url"}` | game detail; creates the game, or edits it (only fields you send change) |
 | `GET /api/v1/publish/games` | | your games (incl. hidden / unpublished) |
 | `GET /api/v1/publish/games/{id}` | | detail incl. pending versions and all deltas |
 | `POST /api/v1/publish/games/{id}/media?kind=icon\|hero\|logo\|card\|cover\|screenshot\|video&caption=` | raw file body (or multipart field `file` + form `kind`) | `{"kind","url","urls"?,"thumb_url"?,"warnings"}`; see [Art](#art) |

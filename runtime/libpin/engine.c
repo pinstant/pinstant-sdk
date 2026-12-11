@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <pinstant/pin.h>
 #include <pinstant/pin_engine.h>
+#include <pinstant/pin_engine_settings.h>
 
 #define A (__pin_abi)
 
@@ -150,6 +151,120 @@ int pin_engine_settings_write(const char *path, const void *data, size_t len)
 void *pin_engine_settings_load(const char *path, size_t *len)
 {
     return __pin_root_load(pin_is_engine() ? PIN_ROOT_ENGINE_SAVE : PIN_ROOT_SAVE, path, len);
+}
+
+/* ------------------------------------------------------------ engine settings */
+/* The OS's values through PES1; on an OS without it, the defaults from the
+ * engine's own manifest.json (PIN_ROOT_ENGINE), with the loader's rules:
+ * toggle false, a choice's first option, a range's min. */
+static const struct pin_engine_settings_api *es_api(void)
+{
+    static const struct pin_engine_settings_api *api;
+    static int looked;
+    if (!looked) {
+        const struct pin_boot *b = pin_boot_info();
+        looked = 1;
+        if (b && b->get_abi && pin_is_engine())
+            api = (const struct pin_engine_settings_api *)b->get_abi(PIN_ENGINE_SETTINGS_ABI, sizeof *api);
+    }
+    return api;
+}
+
+static char *es_manifest;                           /* the engine's manifest.json, loaded once */
+static int es_manifest_tried;
+
+/* Copies a JSON scalar at p (string unquoted, true/false, a number) to out. */
+static int es_scalar(const char *p, char *out, size_t cap)
+{
+    size_t n = 0;
+    p = skip_ws(p);
+    if (*p == '"') {
+        for (p++; *p && *p != '"'; p++) {
+            if (*p == '\\' && p[1]) p++;
+            if (n + 1 < cap) out[n] = *p;
+            n++;
+        }
+    } else {
+        const char *e = skip_val(p);
+        while (e > p && (e[-1] == ' ' || e[-1] == '\n' || e[-1] == '\r' || e[-1] == '\t')) e--;
+        for (; p < e; p++) { if (n + 1 < cap) out[n] = *p; n++; }
+    }
+    if (cap) out[n < cap ? n : cap - 1] = 0;
+    return (int)n;
+}
+
+static int es_default(const char *id, char *out, size_t cap)
+{
+    if (!es_manifest_tried) {
+        size_t len = 0;
+        es_manifest_tried = 1;
+        es_manifest = pin_is_engine() ? __pin_root_load(PIN_ROOT_ENGINE, "manifest.json", &len) : 0;
+    }
+    const char *p = es_manifest ? obj_find(es_manifest, "settings", 8) : 0;
+    if (!p || *p != '[') return -1;
+    for (p = skip_ws(p + 1); *p == '{'; ) {
+        const char *v = obj_find(p, "id", 2);
+        char sid[32], type[16];
+        if (v && *v == '"' && es_scalar(v, sid, sizeof sid) < (int)sizeof sid && !strcmp(sid, id)) {
+            const char *t = obj_find(p, "type", 4), *d = obj_find(p, "default", 7);
+            char tmp[32];
+            if (!t || es_scalar(t, type, sizeof type) >= (int)sizeof type) return -1;
+            if (d) return es_scalar(d, out, cap);
+            if (!strcmp(type, "toggle")) snprintf(tmp, sizeof tmp, "false");
+            else if (!strcmp(type, "range")) { const char *m = obj_find(p, "min", 3); if (!m) return -1; es_scalar(m, tmp, sizeof tmp); }
+            else {
+                const char *o = obj_find(p, "options", 7);
+                if (!o || *o != '[') return -1;
+                o = skip_ws(o + 1);
+                const char *ov = *o == '{' ? obj_find(o, "value", 5) : 0;
+                if (!ov) return -1;
+                es_scalar(ov, tmp, sizeof tmp);
+            }
+            if (cap) snprintf(out, cap, "%s", tmp);
+            return (int)strlen(tmp);
+        }
+        p = skip_ws(skip_val(p));
+        if (*p != ',') break;
+        p = skip_ws(p + 1);
+    }
+    return -1;
+}
+
+int pin_engine_setting_get(const char *id, char *buf, size_t len)
+{
+    if (!id || !id[0]) return -1;
+    const struct pin_engine_settings_api *a = es_api();
+    if (a) {
+        int r = a->get(id, buf, (uint32_t)(len > 0xFFFFFFFFu ? 0xFFFFFFFFu : len));
+        return r < 0 ? -1 : r;
+    }
+    return es_default(id, buf, len);
+}
+
+int pin_engine_setting_bool(const char *id, int def)
+{
+    char v[24];
+    if (pin_engine_setting_get(id, v, sizeof v) < 0) return def;
+    return !strcmp(v, "true") || !strcmp(v, "1");
+}
+
+int pin_engine_setting_int(const char *id, int def)
+{
+    char v[24];
+    if (pin_engine_setting_get(id, v, sizeof v) < 0 || !v[0]) return def;
+    char *e;
+    long x = strtol(v, &e, 10);
+    return *e ? def : (int)x;
+}
+
+int pin_engine_settings_changed(void)
+{
+    static int first = 1;
+    static uint32_t seen;
+    const struct pin_engine_settings_api *a = es_api();
+    uint32_t g = a ? a->generation() : 0;
+    if (first || g != seen) { first = 0; seen = g; return 1; }
+    return 0;
 }
 
 /* ------------------------------------------------------------ overlay */

@@ -297,8 +297,106 @@ static int url_declared(pin_bridge *b, const char *url)
 
 static const char *const ART_KEY[5] = { "icon", "hero", "logo", "card", "cover" };
 
-// Read one item table at idx. 0 ok; else *why says what is wrong.
-static int parse_item(lua_State *L, int idx, pin_bridge *b, struct br_item *it, const char **why)
+// A string field as a malloc'd copy of at most max bytes (cut on a UTF-8
+// boundary), control characters made spaces (newlines and tabs kept when
+// multiline). 0 when absent or empty.
+static char *get_alloc_text(lua_State *L, int idx, const char *key, size_t max, int multiline)
+{
+    char *out = 0;
+    if (raw_field(L, idx, key) == LUA_TSTRING) {
+        size_t n;
+        const char *s = lua_tolstring(L, -1, &n);
+        if (n > max) { n = max; while (n && ((unsigned char)s[n] & 0xc0) == 0x80) n--; }
+        if (n && (out = malloc(n + 1))) {
+            memcpy(out, s, n);
+            out[n] = 0;
+            for (size_t i = 0; i < n; i++) {
+                unsigned char c = (unsigned char)out[i];
+                if (c < 0x20 && !(multiline && (c == '\n' || c == '\t'))) out[i] = ' ';
+            }
+        }
+    }
+    lua_pop(L, 1);
+    return out;
+}
+
+// A whole https:// address that fits (a shell shows a link as a QR code and
+// skips one it would have to cut), else "".
+static void get_link_url(lua_State *L, int idx, const char *key, char *out, size_t cap)
+{
+    char tmp[1024];
+    out[0] = 0;
+    if (raw_field(L, idx, key) == LUA_TSTRING) {
+        size_t n;
+        const char *s = lua_tolstring(L, -1, &n);
+        int ok = n > 8 && n < cap && n < sizeof tmp && !strncmp(s, "https://", 8);
+        for (size_t i = 0; ok && i < n; i++) if ((unsigned char)s[i] <= 0x20 || s[i] == 0x7f) ok = 0;
+        if (ok) { memcpy(tmp, s, n); tmp[n] = 0; snprintf(out, cap, "%s", tmp); }
+    }
+    lua_pop(L, 1);
+}
+
+// The licence details: license_note, copyright, license_text, links,
+// third_party. Anything that breaks a rule is left out, never the item.
+static void parse_licence(lua_State *L, int idx, struct br_item *it)
+{
+    it->license_note = get_alloc_text(L, idx, "license_note", 1000, 1);
+    it->copyright    = get_alloc_text(L, idx, "copyright", 500, 0);
+    it->license_text = get_alloc_text(L, idx, "license_text", BR_LICENSE_TEXT, 1);
+    // links: the item's `home` first (as "website"), then links[] without repeats
+    int want = it->home[0] ? 1 : 0;
+    if (raw_field(L, idx, "links") == LUA_TTABLE) want += BR_MAX_LINKS;
+    if (want && (it->links = calloc((size_t)(want < BR_MAX_LINKS ? want : BR_MAX_LINKS), sizeof *it->links))) {
+        if (it->home[0]) {
+            snprintf(it->links[0].type, sizeof it->links[0].type, "website");
+            snprintf(it->links[0].url, sizeof it->links[0].url, "%s", it->home);
+            it->n_links = 1;
+        }
+        if (lua_type(L, -1) == LUA_TTABLE) {
+            for (lua_Integer i = 1; i <= 64 && it->n_links < BR_MAX_LINKS; i++) {
+                int ty = lua_rawgeti(L, -1, i);
+                if (ty == LUA_TNIL) { lua_pop(L, 1); break; }
+                if (ty == LUA_TTABLE) {
+                    struct br_link *l = &it->links[it->n_links];
+                    char t[32];
+                    get_link_url(L, -1, "url", l->url, sizeof l->url);
+                    get_text(L, -1, "type", t, sizeof t);
+                    snprintf(l->type, sizeof l->type, "%s", br_link_type(t));
+                    get_text(L, -1, "label", l->label, sizeof l->label);
+                    int dup = 0;
+                    for (int k = 0; k < it->n_links; k++) dup |= !strcmp(it->links[k].url, l->url) && !strcmp(it->links[k].type, l->type);
+                    if (l->url[0] && !dup) it->n_links++;
+                    else memset(l, 0, sizeof *l);
+                }
+                lua_pop(L, 1);
+            }
+        }
+    }
+    lua_pop(L, 1);
+    if (raw_field(L, idx, "third_party") == LUA_TTABLE && (it->third = calloc(BR_MAX_THIRD, sizeof *it->third))) {
+        for (lua_Integer i = 1; i <= 256 && it->n_third < BR_MAX_THIRD; i++) {
+            int ty = lua_rawgeti(L, -1, i);
+            if (ty == LUA_TNIL) { lua_pop(L, 1); break; }
+            if (ty == LUA_TTABLE) {
+                struct br_third *p = &it->third[it->n_third];
+                if (get_text(L, -1, "name", p->name, sizeof p->name)) {
+                    get_text(L, -1, "license", p->license, sizeof p->license);
+                    get_text(L, -1, "version", p->version, sizeof p->version);
+                    get_text(L, -1, "copyright", p->copyright, sizeof p->copyright);
+                    get_link_url(L, -1, "url", p->url, sizeof p->url);
+                    get_text(L, -1, "note", p->note, sizeof p->note);
+                    it->n_third++;
+                } else memset(p, 0, sizeof *p);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
+// Read one item table at idx. 0 ok; else *why says what is wrong. With
+// full, the licence details too (detail(), and so the package manifest).
+static int parse_item(lua_State *L, int idx, pin_bridge *b, struct br_item *it, int full, const char **why)
 {
     char tmp[512];
     memset(it, 0, sizeof *it);
@@ -356,6 +454,7 @@ static int parse_item(lua_State *L, int idx, pin_bridge *b, struct br_item *it, 
             if (get_text(L, -1, ART_KEY[k], tmp, sizeof tmp) && url_declared(b, tmp)) snprintf(it->art[k], sizeof it->art[k], "%s", tmp);
     }
     lua_pop(L, 1);
+    if (full) parse_licence(L, idx, it);
     return 0;
 }
 
@@ -420,7 +519,7 @@ static int take_list(lua_State *L, int n, void *ud)
                 j->cap_items = c;
             }
             struct br_item *it = &j->items[j->n_items];
-            if (parse_item(L, -1, b, it, &why) == 0) {
+            if (parse_item(L, -1, b, it, 0, &why) == 0) {
                 if (j->format[0] && strcmp(j->format, it->format)) br_item_free(it);
                 else j->n_items++;
             } else {
@@ -448,7 +547,7 @@ static int take_detail(lua_State *L, int n, void *ud)
     const char *why = 0;
     j->version = 0;
     if (n < 1 || lua_type(L, 1) != LUA_TTABLE) return 0;                 // nil: no such item
-    if (parse_item(L, 1, j->b, &j->item, &why)) {
+    if (parse_item(L, 1, j->b, &j->item, 1, &why)) {
         br_item_free(&j->item);
         br_log(j->b, "detail(\"%s\"): %s", j->id, why);
         return 0;
@@ -587,9 +686,10 @@ static void answer_detail(struct br_job *j)
     struct sb *o = &j->out;
     emit_summary(o, j->b, &j->item);
     sb_str(o, ",\"description\":"); sb_json(o, j->item.description ? j->item.description : "");
-    sb_str(o, ",\"links\":[");
-    if (j->item.home[0]) { sb_str(o, "{\"type\":\"homepage\",\"url\":"); sb_json(o, j->item.home); sb_str(o, "}"); }
-    sb_str(o, "],\"screenshots\":[],\"video_url\":null,\"banner_url\":null,\"media\":null,\"license_note\":null,"
+    br_licence_json(o, &j->item, 1);        // license_note, copyright, third_party, links
+    sb_fmt(o, ",\"license_text_size\":%u", j->item.license_text ? (unsigned)strlen(j->item.license_text) : 0u);
+    if (j->want_license_text && j->item.license_text) { sb_str(o, ",\"license_text\":"); sb_json(o, j->item.license_text); }
+    sb_str(o, ",\"screenshots\":[],\"video_url\":null,\"banner_url\":null,\"media\":null,"
               "\"permissions\":[],\"sdk_api\":null,\"sdk_version\":null");
     sb_fmt(o, ",\"installed_size\":%lld,\"full\":", (long long)(j->pkg_sha[0] ? (long long)j->pkg_size : j->item.size));
     emit_full(o, j);
@@ -704,6 +804,15 @@ static int prepared(struct br_job *j)
     return ok;
 }
 
+// Time one poll may spend building or handing over a package. Kept apart
+// from the script budget: one 16 KiB card step a frame made an 8 MiB game
+// take minutes on a Pi (three passes over the file at ~250 KB/s).
+static uint64_t data_budget_us(const pin_bridge *b)
+{
+    uint32_t ms = b->env.poll_data_ms ? b->env.poll_data_ms : BR_POLL_DATA_MS;
+    return (uint64_t)ms * 1000;
+}
+
 static void route(struct br_job *j)
 {
     pin_bridge *b = j->b;
@@ -746,6 +855,7 @@ static void route(struct br_job *j)
                 j->prepare = (has && num[0] == '1') || b->env.prepare_on_detail;
                 j->prepare_newer = has && !strcmp(num, "newer");
                 j->from = qparam(q, "from", num, sizeof num) ? atoi(num) : 0;
+                j->want_license_text = qparam(q, "license_text", num, sizeof num) && num[0] == '1';
                 return;
             }
             if ((size_t)(end - sl) == 7 && !strncmp(sl, "/update", 7)) {
@@ -1075,8 +1185,8 @@ static int job_step(struct br_job *j)
         }
         break;
     case JS_BUILD:
-        // small steps (16 KiB of reading, hashing or writing each) for the poll's time budget
-        for (uint64_t t0 = BA->time_us(), budget = (uint64_t)(b->env.poll_run_ms ? b->env.poll_run_ms : BR_POLL_RUN_MS) * 1000;
+        // steps of BR_IO_CHUNK (reading, hashing or writing) for the poll's data budget
+        for (uint64_t t0 = BA->time_us(), budget = data_budget_us(b);
              j->state == JS_BUILD; ) {
             const char *what = br_pkg_stage_name(j->pkg);
             uint64_t o0 = BA->time_us();
@@ -1136,8 +1246,8 @@ static int job_step(struct br_job *j)
             if (r->on_headers && r->on_headers(r) < 0) { job_finish(j, PIN_BRIDGE_E_ABORT); return 1; }
             if (r->method && !strcmp(r->method, "HEAD")) j->file_left = 0;
         }
-        // 16 KiB at a time (what a socket read hands over), for the poll's time budget
-        for (uint64_t t0 = BA->time_us(), budget = (uint64_t)(b->env.poll_run_ms ? b->env.poll_run_ms : BR_POLL_RUN_MS) * 1000; j->file_left; ) {
+        // BR_IO_CHUNK at a time, for the poll's data budget
+        for (uint64_t t0 = BA->time_us(), budget = data_budget_us(b); j->file_left; ) {
             size_t n = j->file_left > sizeof chunk ? sizeof chunk : (size_t)j->file_left, room = r->rx_space ? r->rx_space(r) : n;
             if (!room) return 0;
             if (n > room) n = room;

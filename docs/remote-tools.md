@@ -235,7 +235,10 @@ kernels: unsupported debug navigation reports an error.
   `dashboard.store`, `dashboard.settings`;
 - `dashboard.settings.storage`, `.account`, `.stores`, `.network`, `.engines`,
   `.system`, `.theme`, `.screensaver` (each uses the full `dashboard.settings.` prefix);
-- `dashboard.details ID` for installed-app details, or `app ID` for direct launch;
+- `dashboard.details ID` for the page of something installed (a game's page; an
+  engine, app, screen saver or store bridge has its own page from the dashboard
+  after v29, where older ones opened the Storage action dialog), or `app ID` for
+  direct launch;
 - `overlay.home`, `overlay.game`, `overlay.apps`, `overlay.status`,
   `overlay.devices`, `overlay.settings` (OS settings: the performance overlay;
   needs a kernel with the Settings tab), `overlay.wifi`, `overlay.close`.

@@ -10,6 +10,7 @@ The headers below are the reference for signatures, units, ownership, permission
 | [pin_audio.h](../include/pinstant/pin_audio.h) | Audio sounds, streams, voices and mixer controls |
 | [pin_auto_update.h](../include/pinstant/pin_auto_update.h) | Shell auto-update helpers |
 | [pin_context_tab.h](../include/pinstant/pin_context_tab.h) | App-owned mini-dashboard tab and contextual controls |
+| [pin_engine_settings.h](../include/pinstant/pin_engine_settings.h) | Engine settings side table (PES1); helpers in pin_engine.h |
 | [pin_debug_nav.h](../include/pinstant/pin_debug_nav.h) | Development navigation and debug routes |
 | [pin_engine.h](../include/pinstant/pin_engine.h) | Engine-run game lifecycle |
 | [pin_gfx.h](../include/pinstant/pin_gfx.h) | Graphics and display helpers |

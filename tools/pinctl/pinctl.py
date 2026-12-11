@@ -990,7 +990,34 @@ def debug_navigate(a, target, app_id=None):
     if (not isinstance(r, dict) or r.get('ok') is not True or r.get('accepted') is not True or
             type(serial) is not int or not 0 <= serial <= 0xffffffffffffffff):
         raise SystemExit('pinctl: debug navigation returned an invalid acceptance response')
-    print('accepted: ' + target + ((' ' + app_id) if app_id is not None else '') + ' (serial ' + str(serial) + ')')
+    note = ''
+    if target.startswith('overlay.') and not overlay_wait(console(a), target != 'overlay.close'):
+        note = ', overlay not seen yet'
+    print('accepted: ' + target + ((' ' + app_id) if app_id is not None else '') + ' (serial ' + str(serial) + note + ')')
+
+
+SYSUI_PLANE = 3   # the kernel's system overlay (mini-dash) HVS slot
+
+
+def overlay_wait(c, shown, timeout=3.0):
+    """The kernel opens the overlay at once but it takes keys only from its
+    first frame, at the program's next pause point: until then the program's
+    input poll drains (and drops) them, and that first frame ignores any key
+    already down (sysui_open waits for a release after the opening press).
+    The panel's plane appears in that first frame: wait for it (or, closing,
+    for it to go) so keys sent next reach the overlay."""
+    end = time.time() + timeout
+    while True:
+        try:
+            planes = c.json('GET', '/v1/screenshot?list=1').get('planes', [])
+            if any(p.get('overlay') == SYSUI_PLANE for p in planes) == shown:
+                time.sleep(0.05)   # one more overlay frame: the release that ends the opening guard
+                return True
+        except (SystemExit, ValueError, AttributeError):
+            pass                   # (no RGB frame to list: try again)
+        if time.time() >= end:
+            return False
+        time.sleep(0.03)
 
 
 def cmd_ui(a):

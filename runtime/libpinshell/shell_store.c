@@ -795,9 +795,13 @@ typedef struct {
     uint64_t t;
     struct pin_store_detail d;
     char     shot_url[PIN_STORE_MAX_SHOTS][160];
+    struct pin_licence lic;        // licence and links (pin_shell_store_licence)
+    char    *lic_text;             // the full text, when the store has one (malloc'd)
 } detail_t;
 
 static detail_t details[MAX_DETAILS];
+// licence fields of a manifest or a store detail (JSON object obj) into o (shell_core.c)
+void ps_parse_licence(const char *js, const json_tok_t *t, int n, int obj, struct pin_licence *o);
 
 static detail_t *detail_find(int s, const char *id)
 {
@@ -818,8 +822,9 @@ static detail_t *detail_start(int s, const char *id)
         }
     }
     char path[120];
-    snprintf(path, sizeof path, "/api/v1/games/%s", id);
+    snprintf(path, sizeof path, "/api/v1/games/%s?license_text=1", id);   // (a store from before licence texts ignores it)
     if (!req_get(K_DETAIL, s, path, 1, id, 0)) return 0;
+    free(d->lic_text);
     memset(d, 0, sizeof *d);
     snprintf(d->id, sizeof d->id, "%s", id);
     d->store = s;
@@ -866,6 +871,17 @@ static void detail_finished(areq_t *q)
     char v[160] = "";
     json_get_str(js, t, n, 0, "video_url", v, sizeof v);
     if (v[0]) store_url(o->video_url, sizeof o->video_url, q->store, v);
+    ps_parse_licence(js, t, n, 0, &d->lic);
+    int lt = json_obj_get(js, t, n, 0, "license_text");
+    if (lt >= 0 && t[lt].type == JSON_STR) {
+        size_t cap = (size_t)(t[lt].end - t[lt].start) + 1;      // unescaped text is never longer than its JSON
+        d->lic_text = malloc(cap);
+        if (d->lic_text && (json_get_str(js, t, n, 0, "license_text", d->lic_text, cap) < 0 || !d->lic_text[0])) {
+            free(d->lic_text);
+            d->lic_text = 0;
+        }
+    }
+    d->lic.text_size = d->lic_text ? (int)strlen(d->lic_text) : 0;
     free(t);
     d->state = 2;
     store_gen++;
@@ -889,6 +905,38 @@ static int detail_at(int s, const char *id, struct pin_store_detail *out)
     if (g) out->s = g->g;
     for (int k = 0; k < out->n_shots; k++) out->shots[k] = img_out(img_want(s, id, 100 + k, d->shot_url[k]));
     return 0;
+}
+
+// Licence and links of a store entry: they come with its detail.
+static detail_t *licence_detail(int s, const char *id, int *st)
+{
+    struct pin_store_detail tmp;
+    ps_init();
+    stores_sync();
+    *st = detail_at(s, id, &tmp);
+    return *st == 0 ? detail_find(s, id) : 0;
+}
+
+int pin_shell_store_licence(int s, const char *id, struct pin_licence *out)
+{
+    int st;
+    if (!out) return -1;
+    detail_t *d = licence_detail(s, id, &st);
+    if (!d) return st ? st : -1;
+    *out = d->lic;
+    return 0;
+}
+
+int pin_shell_store_licence_text(int s, const char *id, char *buf, int cap)
+{
+    int st;
+    if (!buf || cap < 2) return -1;
+    buf[0] = 0;
+    detail_t *d = licence_detail(s, id, &st);
+    if (!d) return -1;
+    if (!d->lic_text) return 0;
+    snprintf(buf, (size_t)cap, "%s", d->lic_text);
+    return (int)strlen(buf);
 }
 
 int pin_shell_store_detail(const char *id, struct pin_store_detail *out)
@@ -1409,6 +1457,7 @@ static void reset_store_data(void)
     memset(ss, 0, sizeof ss);
     free(results); results = 0; n_results = -1;
     free(lib); lib = 0; n_lib = 0;
+    for (int i = 0; i < MAX_DETAILS; i++) free(details[i].lic_text);
     memset(details, 0, sizeof details);
     memset(creators, 0, sizeof creators);
     memset(engfor, 0, sizeof engfor);

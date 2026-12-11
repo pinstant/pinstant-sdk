@@ -251,6 +251,77 @@ def validate_bridge(m, root=None):
     return errs
 
 
+ENGINE_SETTING_TYPES = ('toggle', 'choice', 'range')
+_SETTING_TOKEN = re.compile(r'^[a-z0-9][a-z0-9_-]{0,22}$')
+
+
+def validate_engine_settings(st):
+    """An engine's "settings" (docs/making-an-engine.md, Engine settings). The console's
+    loader (kernel engset.c) applies the same rules and ignores the whole list if one fails."""
+    def is_int(v):
+        return isinstance(v, int) and not isinstance(v, bool)
+    if not isinstance(st, list):
+        return ['manifest: "settings" must be a list']
+    if len(st) > 8:
+        return ['manifest: "settings": at most 8']
+    errs, ids = [], set()
+    for i, s in enumerate(st):
+        at = f'manifest: settings[{i}]'
+        if not isinstance(s, dict):
+            errs.append(f'{at} must be an object')
+            continue
+        sid = s.get('id')
+        if not isinstance(sid, str) or not _SETTING_TOKEN.match(sid):
+            errs.append(f'{at}: "id" must be 1-23 of a-z 0-9 _ -, starting with a letter or digit')
+        elif sid in ids:
+            errs.append(f'{at}: "id" "{sid}" repeats an earlier one')
+        else:
+            ids.add(sid)
+        lab = s.get('label')
+        if not isinstance(lab, str) or not 1 <= len(lab.encode()) <= 47:
+            errs.append(f'{at}: "label" must be 1-47 bytes')
+        t = s.get('type')
+        if t not in ENGINE_SETTING_TYPES:
+            errs.append(f'{at}: "type" must be one of {", ".join(ENGINE_SETTING_TYPES)}')
+            continue
+        d = s.get('default')
+        if t == 'toggle':
+            if 'default' in s and not isinstance(d, bool):
+                errs.append(f'{at}: a toggle\'s "default" is true or false')
+        elif t == 'choice':
+            opts = s.get('options')
+            if not isinstance(opts, list) or not 2 <= len(opts) <= 8:
+                errs.append(f'{at}: a choice needs 2-8 "options"')
+                continue
+            vals = []
+            for o in opts:
+                if (not isinstance(o, dict) or not isinstance(o.get('value'), str) or not _SETTING_TOKEN.match(o['value'])
+                        or not isinstance(o.get('label'), str) or not 1 <= len(o['label'].encode()) <= 31):
+                    errs.append(f'{at}: each option needs "value" (1-23 of a-z 0-9 _ -) and "label" (1-31 bytes)')
+                    break
+                if o['value'] in vals:
+                    errs.append(f'{at}: option value "{o["value"]}" repeats')
+                    break
+                vals.append(o['value'])
+            else:
+                if 'default' in s and d not in vals:
+                    errs.append(f'{at}: a choice\'s "default" must be one of its option values')
+        else:
+            lo, hi, step = s.get('min'), s.get('max'), s.get('step', 1)
+            if not (is_int(lo) and is_int(hi) and -10**9 <= lo < hi <= 10**9):
+                errs.append(f'{at}: a range needs integer "min" < "max"')
+            elif not is_int(step) or step <= 0:
+                errs.append(f'{at}: "step" must be a positive integer')
+            elif (hi - lo) % step or (hi - lo) // step > 1000:
+                errs.append(f'{at}: max - min must be a multiple of step, at most 1000 steps')
+            elif 'default' in s and not (is_int(d) and lo <= d <= hi and (d - lo) % step == 0):
+                errs.append(f'{at}: a range\'s "default" must be an integer from min to max, on a step')
+        extra = set(s) - {'id', 'label', 'type', 'default', 'options', 'min', 'max', 'step'}
+        if extra:
+            errs.append(f'{at}: unknown keys {sorted(extra)}')
+    return errs
+
+
 def validate_manifest(m, root=None):
     """Return a list of error strings (empty = valid)."""
     errs = []
@@ -318,6 +389,11 @@ def validate_manifest(m, root=None):
         errs += validate_provides(m.get('provides'), root)
     elif 'provides' in m:
         errs.append('manifest: "provides" is only for "type": "engine"')
+    if 'settings' in m:
+        if typ != 'engine':
+            errs.append('manifest: "settings" is only for "type": "engine" (docs/making-an-engine.md)')
+        else:
+            errs += validate_engine_settings(m['settings'])
     c = need('creator', dict)
     if c is not None:
         for k in ('id', 'name'):
