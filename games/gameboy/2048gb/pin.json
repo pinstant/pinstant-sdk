@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.gameboy.2048gb",
+    "type": "game",
+    "title": "2048",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "sanqui",
+      "name": "Sanqui"
+    },
+    "category": "Puzzle",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Slide the tiles on a 4x4 grid; when two tiles with the same number touch they merge into one. Keep merging to reach the 2048 tile. A Game Boy port of Gabriele Cirulli's open-source puzzle by Sanqui, tile graphics by beware and GOMF, zlib licence. Controls: arrows slide the tiles, Enter (Start) starts.",
+    "license": "Zlib",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/Sanqui/2048-gb"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/Sanqui/2048-gb"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/Sanqui/2048-gb/blob/master/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "puzzle",
+      "retro"
+    ],
+    "requires": {
+      "format": "gb"
+    },
+    "content": [
+      "content/game.gb"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "": "usage: pin shader [-h] {new,check,package,bundle} ...\n\npin shader - Shadertoy-style shader screensaver packages (docs/shader-\nsavers.md).\n\npositional arguments:\n  {new,check,package,bundle}\n\noptions:\n  -h, --help            show this help message and exit\n",
+  "new": "usage: pin shader new [-h] --from-shadertoy FROM_SHADERTOY [--id ID]\n                      [--retrieved RETRIEVED]\n                      dir\n\npositional arguments:\n  dir\n\noptions:\n  -h, --help            show this help message and exit\n  --from-shadertoy FROM_SHADERTOY\n  --id ID\n  --retrieved RETRIEVED\n",
+  "check": "usage: pin shader check [-h] [--release] [--optimize] [dir]\n\npositional arguments:\n  dir\n\noptions:\n  -h, --help  show this help message and exit\n  --release   also require a confirmed licence (store builds)\n  --optimize  run spirv-opt -O on every pass\n",
+  "package": "usage: pin shader package [-h] [--release] [--optimize] [dir]\n\npositional arguments:\n  dir\n\noptions:\n  -h, --help  show this help message and exit\n  --release   also require a confirmed licence (store builds)\n  --optimize  run spirv-opt -O on every pass\n",
+  "bundle": "usage: pin shader bundle [-h] -o OUTPUT [--optimize] dir\n\npositional arguments:\n  dir\n\noptions:\n  -h, --help            show this help message and exit\n  -o OUTPUT, --output OUTPUT\n  --optimize\n"
+}

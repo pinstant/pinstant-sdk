@@ -1,0 +1,102 @@
+{
+  "manifest": {
+    "id": "org.pinstant.engine.atari2600",
+    "type": "engine",
+    "title": "Atari 2600 Engine",
+    "version": 4,
+    "version_name": "0.1.3 (z26 4.07)",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "category": "Engines",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Runs Atari 2600 (VCS) cartridges. Based on the z26 emulation core by John Saeger and contributors: cycle-exact 6507 CPU, TIA video and sound, RIOT, and the common bank-switching schemes (2K/4K, F8, F6, F4, Superchip, E0, E7, 3F, 3E, FE, FA, UA, 0840, EF, CommaVid, Pitfall II DPC; not ARM-based DPC+/CDF carts or Supercharger tapes). Picture at the TV's pixel shape with sharp scaling, 60 Hz (PAL games at 50 Hz). Keyboard: arrows + Space = joystick, W A S D + Shift = player 2, F1/Enter Reset, F2/Tab Select, F3 colour/B&W, F4/F5 difficulty switches. Home menu: 4 save-state slots and the console switches. Source: GPL-2.0.",
+    "license": "GPL-2.0-only",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/ports-2026-12-11/SOURCE.md"
+      },
+      {
+        "type": "website",
+        "url": "https://www.whimsey.com/z26/"
+      }
+    ],
+    "tags": [
+      "emulator",
+      "retro"
+    ],
+    "provides": [
+      {
+        "format": "atari2600",
+        "name": "Atari 2600",
+        "kind": "system",
+        "extensions": [
+          ".a26",
+          ".bin"
+        ],
+        "format_api": 1,
+        "system": {
+          "name": "Atari 2600",
+          "maker": "Atari",
+          "year": 1977,
+          "generation": 2,
+          "description": "The Atari Video Computer System, later called the Atari 2600, brought interchangeable game cartridges into millions of living rooms from 1977. Its tiny 128 bytes of RAM and a video chip that draws the picture one scan line at a time made every game a feat of programming, and its homebrew scene still releases new games today.",
+          "media": {
+            "icon": "media/systems/atari2600/icon.png",
+            "hero": "media/systems/atari2600/hero.png",
+            "logo": "media/systems/atari2600/logo.png",
+            "card": "media/systems/atari2600/card.png"
+          }
+        }
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/z26_core.c",
+      "src/a26_main.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [],
+    "defines": [],
+    "cflags": [
+      "-O2",
+      "-fno-strict-aliasing",
+      "-fwrapv",
+      "-w"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "LICENSE",
+      "z26/COPYING.txt",
+      "z26/MAME-palette-BSD-3-Clause.txt"
+    ],
+    "media_variants": {
+      "official": {
+        "dir": "art/official-media",
+        "generate": [
+          "python",
+          "art/make_official_art.py"
+        ],
+        "license_note": "Atari name, logo and artwork (c) Atari Interactive; used without endorsement.",
+        "description_append": "Atari name, logo and artwork (c) Atari Interactive; used without endorsement."
+      }
+    }
+  },
+  "sdk_min": "1.0.0-rc12"
+}

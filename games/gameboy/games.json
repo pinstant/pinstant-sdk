@@ -1,0 +1,790 @@
+{
+  "games": [
+    {
+      "slug": "ucity",
+      "title": "µCity",
+      "year": 2018,
+      "format": "gbc",
+      "creator": {
+        "id": "antoniond",
+        "name": "Antonio Niño Díaz",
+        "url": "https://github.com/AntonioND",
+        "bio": "Author of homebrew games and tools for the Game Boy, Game Boy Advance and Nintendo DS."
+      },
+      "rom_url": "https://github.com/AntonioND/ucity/releases/download/v1.3/ucity.gbc",
+      "rom_sha256": "9422ee2ca7b7ea1d46b58b2a429fff3f354dfd3e732dee1e7ae6220f148ce6e0",
+      "rom_info": "Game Boy Color only, MBC5 + battery (v1.3)",
+      "license": "GPL-3.0-or-later AND CC-BY-SA-4.0",
+      "license_url": "https://github.com/AntonioND/ucity/blob/master/readme.rst",
+      "license_raw": [
+        "https://raw.githubusercontent.com/AntonioND/ucity/v1.3/readme.rst",
+        "https://raw.githubusercontent.com/AntonioND/ucity/v1.3/gpl-3.0.txt"
+      ],
+      "license_text_quote": "This game is licensed under the GPLv3+ license. ... The media files (graphics and music) are licensed under a Creative Commons license (CC BY-SA 4.0).",
+      "source_url": "https://github.com/AntonioND/ucity",
+      "category": "Simulation",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "simulation",
+        "city-builder",
+        "retro"
+      ],
+      "description": "Build a city from an empty map: lay out roads, homes, shops, factories, power plants and services, balance the budget, and deal with fires, floods and other disasters as your town grows into a metropolis. A full city-building simulation for the Game Boy Color by Antonio Niño Díaz, with up to 16 cities saved on the cartridge. Open source: code GPL-3.0-or-later, graphics and music CC BY-SA 4.0. Controls: arrows move the cursor, X (A) builds / selects, Z (B) back, Enter (Start) opens the menu.",
+      "start_presses": [
+        [
+          4500,
+          "enter"
+        ],
+        [
+          6000,
+          "a"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.ucity",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            36,
+            30,
+            122,
+            90
+          ]
+        },
+        "hero_play": 0
+      },
+      "version": 2
+    },
+    {
+      "slug": "geometrix",
+      "title": "Geometrix",
+      "year": 2018,
+      "format": "gbc",
+      "creator": {
+        "id": "antoniond",
+        "name": "Antonio Niño Díaz",
+        "url": "https://github.com/AntonioND",
+        "bio": "Author of homebrew games and tools for the Game Boy, Game Boy Advance and Nintendo DS."
+      },
+      "rom_url": "https://raw.githubusercontent.com/AntonioND/geometrix/8f5467ec225e21d67b2e6621eabede70dc6cc8fa/geometrix.gbc",
+      "rom_sha256": "56efdf82118e5faf22511c18dd1fc2ab8bc0c5e44cd634b8e06050ff08124586",
+      "rom_info": "Game Boy and Game Boy Color, MBC5 + battery",
+      "license": "GPL-3.0-or-later",
+      "license_url": "https://github.com/AntonioND/geometrix/blob/master/readme.rst",
+      "license_raw": [
+        "https://raw.githubusercontent.com/AntonioND/geometrix/8f5467ec225e21d67b2e6621eabede70dc6cc8fa/readme.rst",
+        "https://raw.githubusercontent.com/AntonioND/geometrix/8f5467ec225e21d67b2e6621eabede70dc6cc8fa/gpl-3.0.txt"
+      ],
+      "license_text_quote": "Geometrix - A simple puzzle game for Game Boy and Game Boy Color. Copyright (c) 2015, 2018 Antonio Niño Díaz (AntonioND/SkyLyrac). This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.",
+      "source_url": "https://github.com/AntonioND/geometrix",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "match-3",
+        "retro"
+      ],
+      "description": "Swap neighbouring shapes to line up three or more of a kind and clear them from the board, in three modes: clear the whole screen, beat a swap limit or race the clock. A colourful puzzle game for Game Boy and Game Boy Color by Antonio Niño Díaz, with high scores saved on the cartridge. Open source under GPL-3.0-or-later. Controls: arrows move the cursor, X (A) swaps, Z (B) turns the cursor, Enter (Start) pauses.",
+      "start_presses": [
+        [
+          4500,
+          "enter"
+        ],
+        [
+          6000,
+          "a"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.geometrix",
+      "art": {
+        "icon": {
+          "src": "play1",
+          "box": [
+            17,
+            1,
+            81,
+            65
+          ]
+        },
+        "logo_cut": {
+          "src": "title",
+          "box": [
+            4,
+            12,
+            154,
+            52
+          ],
+          "key": [
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "tol": 30
+        }
+      },
+      "version": 3
+    },
+    {
+      "slug": "libbet",
+      "title": "Libbet and the Magic Floor",
+      "year": 2024,
+      "format": "gb",
+      "creator": {
+        "id": "pinobatch",
+        "name": "Damian Yerrick",
+        "url": "https://github.com/pinobatch",
+        "bio": "Homebrew developer for the Game Boy, NES and Super NES (PinoBatch)."
+      },
+      "rom_url": "https://github.com/pinobatch/libbet/releases/download/v0.08/libbet.gb",
+      "rom_sha256": "3607412031c8287cf878299ce96e581e85b852dde703806343b95576fa3ff1a9",
+      "rom_info": "32K, Game Boy (Color enhanced) (v0.08)",
+      "license": "Zlib",
+      "license_url": "https://github.com/pinobatch/libbet/blob/master/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/pinobatch/libbet/v0.08/LICENSE",
+      "license_text_quote": "Copyright (c) 2018 Damian Yerrick ... Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+      "source_url": "https://github.com/pinobatch/libbet",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "Libbet the boulder girl finds a hall whose floor has a strange pattern. Roll and jump from tile to tile, only onto the same shade or the next brighter one, leaving a track behind you, and cover enough of the floor before you reach the exit. A puzzle game by Damian Yerrick, a Game Boy port of Martin Korth's Magic Floor, zlib licence. Controls: arrows roll, hold X (A) + arrow to jump, Enter (Start) to begin.",
+      "start_presses": [
+        [
+          4500,
+          "enter"
+        ],
+        [
+          5500,
+          "a"
+        ],
+        [
+          6500,
+          "enter"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.libbet",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            54,
+            38,
+            106,
+            90
+          ]
+        }
+      },
+      "version": 2
+    },
+    {
+      "slug": "rebound",
+      "title": "Rebound",
+      "year": 2021,
+      "format": "gbc",
+      "creator": {
+        "id": "deved",
+        "name": "DevEd",
+        "url": "https://github.com/DevEd2",
+        "bio": "Game Boy homebrew developer and chiptune composer (DevSound)."
+      },
+      "rom_url": "https://github.com/DevEd2/Rebound/releases/download/GBCompo21-v1.4.3/Rebound.gbc",
+      "rom_sha256": "195765b8ca3b0fb7d37b7b92d0242d6c7e01ec71f27f93e565fa081e449cbb92",
+      "rom_info": "Game Boy Color only, MBC5 (GB Compo 2021 v1.4.3)",
+      "license": "MIT",
+      "license_url": "https://github.com/DevEd2/Rebound/blob/main/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/DevEd2/Rebound/GBCompo21-v1.4.3/LICENSE",
+      "license_text_quote": "Copyright (c) 2021 DevEd. Permission is hereby granted, free of charge, to any person obtaining a copy of this software ... to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute",
+      "source_url": "https://github.com/DevEd2/Rebound",
+      "category": "Platformer",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "platformer",
+        "retro"
+      ],
+      "description": "A bouncing-ball platformer for the Game Boy Color: the ball never stops bouncing, so steer it through the levels, time your bounces and collect what you can. Made by DevEd for the Game Boy Competition 2021, with his own DevSound music. MIT licence. Controls: arrows steer, X (A) and Z (B) act, Enter (Start) starts and pauses.",
+      "start_presses": [
+        [
+          9000,
+          "enter"
+        ],
+        [
+          10500,
+          "enter"
+        ],
+        [
+          12000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.rebound",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            84,
+            60,
+            152,
+            132
+          ]
+        }
+      },
+      "version": 2
+    },
+    {
+      "slug": "waternet",
+      "title": "Waternet",
+      "year": 2022,
+      "format": "gbc",
+      "creator": {
+        "id": "joyrider3774",
+        "name": "Willems Davy",
+        "url": "https://github.com/joyrider3774",
+        "bio": "Makes puzzle games for retro consoles and handhelds (joyrider3774)."
+      },
+      "rom_zip": {
+        "url": "https://github.com/joyrider3774/waternet/releases/download/v1.0/Waternet.Nintendo.Game.Boy.Color.zip",
+        "member": "waternet.gbc"
+      },
+      "rom_sha256": "76bfa37e0db237d5d50a3084fca9a876592aaabfd6a9533adadd2d356998423d",
+      "rom_info": "Game Boy and Game Boy Color (v1.0)",
+      "license": "MIT",
+      "license_url": "https://github.com/joyrider3774/waternet/blob/main/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/joyrider3774/waternet/main/LICENSE",
+      "license_text_quote": "MIT License. Permission is hereby granted, free of charge, to any person obtaining a copy of this software ... to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute",
+      "source_url": "https://github.com/joyrider3774/waternet",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "Connect every pipe so the water flows from the source through the whole network. Three ways to play: rotate single pipes, slide whole rows and columns, or both at once, across five difficulties and a random mode. A puzzle game by Willems Davy (joyrider3774), graphics and music his own, MIT licence. Controls: arrows move, X (A) or Enter rotates / slides / confirms, Z (B) goes back.",
+      "start_presses": [
+        [
+          4500,
+          "enter"
+        ],
+        [
+          6000,
+          "a"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.waternet",
+      "art": {
+        "icon": {
+          "src": "play1",
+          "box": [
+            40,
+            20,
+            122,
+            104
+          ]
+        },
+        "logo_cut": {
+          "src": "title",
+          "box": [
+            12,
+            2,
+            150,
+            58
+          ],
+          "key": "bg",
+          "outline": [
+            240,
+            244,
+            250
+          ]
+        }
+      },
+      "version": 3
+    },
+    {
+      "slug": "tobutobugirl",
+      "title": "Tobu Tobu Girl",
+      "year": 2017,
+      "format": "gb",
+      "creator": {
+        "id": "tangramgames",
+        "name": "Tangram Games",
+        "url": "https://tangramgames.dk/",
+        "bio": "Danish indie studio (Simon Larsen and friends), makers of Tobu Tobu Girl."
+      },
+      "rom_itch": {
+        "page": "https://tangramgames.itch.io/tobutobugirl",
+        "member": "tobutobugirl/tobu.gb"
+      },
+      "rom_sha256": "5d3871cae77db2287807e8914fd21f76203e73aa3fec20955489d45cb4571d8f",
+      "rom_info": "256K, MBC1 + battery (release from the authors' itch.io page)",
+      "license": "MIT AND CC-BY-4.0",
+      "license_url": "https://github.com/SimonLarsen/tobutobugirl#license",
+      "license_notice": "Tobu Tobu Girl (c) 2017 Tangram Games. Source code: MIT License (below). All assets (images, text, sound and music; music by potato-tan) are licensed under the Creative Commons Attribution 4.0 International License, https://creativecommons.org/licenses/by/4.0/ . Source: https://github.com/SimonLarsen/tobutobugirl",
+      "license_raw": "https://raw.githubusercontent.com/SimonLarsen/tobutobugirl/master/LICENSE",
+      "license_text_quote": "The source code for Tobu Tobu Girl is licensed under the MIT License. ... All assets (images, text, sound and music) are licensed under the Creative Commons Attribution 4.0 International License.",
+      "source_url": "https://github.com/SimonLarsen/tobutobugirl",
+      "category": "Arcade",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "arcade",
+        "platformer",
+        "retro"
+      ],
+      "description": "Help Tobu climb into the sky to bring back her runaway cat: bounce off balloons, birds and clouds, dash sideways in mid-air and keep climbing before time runs out. A polished arcade platformer for the Game Boy by Tangram Games, with music by potato-tan. Code MIT, art, text and music CC BY 4.0. Controls: arrows move, X (A) jumps, Z (B) dashes, Enter (Start) pauses.",
+      "start_presses": [
+        [
+          9000,
+          "enter"
+        ],
+        [
+          10500,
+          "a"
+        ],
+        [
+          11500,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.tobutobugirl",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            20,
+            50,
+            140,
+            106
+          ]
+        },
+        "logo_cut": {
+          "src": "title",
+          "box": [
+            20,
+            50,
+            140,
+            106
+          ],
+          "key": "bg",
+          "outline": [
+            238,
+            245,
+            214
+          ]
+        }
+      },
+      "version": 2
+    },
+    {
+      "slug": "2048gb",
+      "title": "2048",
+      "year": 2014,
+      "format": "gb",
+      "creator": {
+        "id": "sanqui",
+        "name": "Sanqui",
+        "url": "https://github.com/Sanqui",
+        "bio": "Game Boy hacker and homebrew developer."
+      },
+      "rom_build": {
+        "source_tar": "https://github.com/Sanqui/2048-gb/archive/e44f94f898c1e0de7caa1160c82c0da36ff5eb05.tar.gz",
+        "assembler": "RGBDS 0.4.2",
+        "patches": [
+          [
+            ".*\\.asm",
+            "(?i)^(SECTION\\s+\"[^\"]*\",\\s*)HOME",
+            "\\1ROM0"
+          ],
+          [
+            ".*\\.asm",
+            "(?i)^(SECTION\\s+\"[^\"]*\",\\s*)BSS",
+            "\\1WRAM0"
+          ]
+        ],
+        "cmds": [
+          [
+            "rgbasm",
+            "-p",
+            "0xff",
+            "-o",
+            "2048.o",
+            "2048.asm"
+          ],
+          [
+            "rgblink",
+            "-p",
+            "0xff",
+            "-o",
+            "2048.gb",
+            "2048.o"
+          ],
+          [
+            "rgbfix",
+            "-p",
+            "0xff",
+            "-jv",
+            "-i",
+            "XXXX",
+            "-k",
+            "XX",
+            "-l",
+            "0x33",
+            "-m",
+            "0x03",
+            "-p",
+            "0",
+            "-r",
+            "1",
+            "-t",
+            "2048-gb        ",
+            "2048.gb"
+          ]
+        ],
+        "out": "2048.gb"
+      },
+      "rom_sha256": "3ea2376b15b34bd26b10e6b31d2753bf8b086098dbdb5ee84d9c0f03d66d3d7f",
+      "rom_info": "32K, built from source (commit e44f94f) with RGBDS 0.4.2; the 2014 section names HOME/BSS renamed to ROM0/WRAM0 for the assembler",
+      "license": "Zlib",
+      "license_url": "https://github.com/Sanqui/2048-gb/blob/master/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/Sanqui/2048-gb/e44f94f898c1e0de7caa1160c82c0da36ff5eb05/LICENSE",
+      "license_text_quote": "Copyright (c) 2014 \"Sanqui\". ... Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+      "source_url": "https://github.com/Sanqui/2048-gb",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "Slide the tiles on a 4x4 grid; when two tiles with the same number touch they merge into one. Keep merging to reach the 2048 tile. A Game Boy port of Gabriele Cirulli's open-source puzzle by Sanqui, tile graphics by beware and GOMF, zlib licence. Controls: arrows slide the tiles, Enter (Start) starts.",
+      "start_presses": [
+        [
+          4500,
+          "enter"
+        ],
+        [
+          6000,
+          "enter"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.2048gb",
+      "art": {
+        "icon": {
+          "src": "play3",
+          "box": [
+            16,
+            8,
+            80,
+            72
+          ]
+        }
+      },
+      "version": 2
+    },
+    {
+      "slug": "minesweepgb",
+      "title": "minesweepGB",
+      "year": 2017,
+      "format": "gb",
+      "creator": {
+        "id": "lancekindle",
+        "name": "lancekindle",
+        "url": "https://github.com/lancekindle",
+        "bio": "Author of minesweepGB, a Game Boy minesweeper written in assembly."
+      },
+      "rom_url": "https://raw.githubusercontent.com/lancekindle/minesweepGB/a1d18a46b14f3126e3e2b2569e035ebd8a456b9e/play_minesweep.gb",
+      "rom_sha256": "e19e895e4b48d8554500a76f890805cd39a1ab86a4ccbb82a7e680222d226384",
+      "rom_info": "32K, Game Boy (Color enhanced)",
+      "license": "GPL-3.0",
+      "license_url": "https://github.com/lancekindle/minesweepGB/blob/master/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/lancekindle/minesweepGB/a1d18a46b14f3126e3e2b2569e035ebd8a456b9e/LICENSE",
+      "license_text_quote": "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007 (the repository licence; source in the same repository)",
+      "source_url": "https://github.com/lancekindle/minesweepGB",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "The classic logic game of mines: uncover the squares, read the numbers to work out where the mines are hiding and flag them, on easy, medium or hard boards. Written from the ground up in Game Boy assembly by lancekindle. GPL-3.0 (source on GitHub). Controls: arrows move, X (A) uncovers, Z (B) flags, Enter (Start) confirms.",
+      "start_presses": [
+        [
+          4500,
+          "a"
+        ],
+        [
+          6000,
+          "a"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.minesweepgb",
+      "art": {
+        "icon": {
+          "src": "play1",
+          "box": [
+            40,
+            36,
+            100,
+            96
+          ]
+        }
+      },
+      "version": 2
+    },
+    {
+      "slug": "colorclash",
+      "title": "Colorclash",
+      "year": 2025,
+      "format": "gbc",
+      "creator": {
+        "id": "deved",
+        "name": "DevEd",
+        "url": "https://github.com/DevEd2",
+        "bio": "Game Boy homebrew developer and chiptune composer (DevSound)."
+      },
+      "rom_url": "https://github.com/DevEd2/colorclash-gb/releases/download/v1.0/colorclash.gbc",
+      "rom_sha256": "2eda6e5eeacc2aeff266d2889b0dfe78b49d0b2bd863cd10ca92b132ba1257e3",
+      "rom_info": "Game Boy Color only, MBC5 (v1.0)",
+      "license": "MIT",
+      "license_url": "https://github.com/DevEd2/colorclash-gb/blob/main/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/DevEd2/colorclash-gb/7dd6444ef00343e2ede0af2176ddc4452a5cb429/LICENSE",
+      "license_text_quote": "MIT License. Copyright (c) 2002-2025 Revival Studios, (c) 2025 DevEd. Permission is hereby granted, free of charge, to any person obtaining a copy of this software ... to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute",
+      "license_notes": "The game's own start-up screen says: \"This is an unofficial fanmade port created without any intent to harm or profit. THIS GAME IS NOT TO BE SOLD WITHOUT PERMISSION FROM THE COPYRIGHT HOLDER.\" The repository licence (MIT) names Revival Studios as a copyright holder. Published free of charge on the user's decision (2026-12-05), accepting the risk.",
+      "source_url": "https://github.com/DevEd2/colorclash-gb",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "A colour-matching puzzle for the Game Boy Color: clear the board by matching coloured blocks before they pile up. A fan-made Game Boy Color port by DevEd of Revival Studios' Colorclash, MIT licence (copyright Revival Studios and DevEd). Controls: arrows move, X (A) and Z (B) act, Enter (Start) starts and pauses.",
+      "start_presses": [
+        [
+          9000,
+          "enter"
+        ],
+        [
+          10500,
+          "enter"
+        ],
+        [
+          12000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.colorclash",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            38,
+            0,
+            142,
+            62
+          ]
+        }
+      }
+    },
+    {
+      "slug": "shocklobster",
+      "title": "Shock Lobster",
+      "year": 2021,
+      "format": "gb",
+      "creator": {
+        "id": "tbsp",
+        "name": "Dave VanEe",
+        "url": "https://github.com/tbsp",
+        "bio": "Game Boy homebrew developer (tbsp): Shock Lobster, Adjustris."
+      },
+      "rom_zip": {
+        "url": "https://github.com/tbsp/shock-lobster/releases/download/3/Shock.Lobster.zip",
+        "member": "shocklobster.gb"
+      },
+      "rom_sha256": "fe5d1e8ba8144431200bee34b71f3889a84c5a256442a4b1cf2a57f7e6c057f5",
+      "rom_info": "32K + battery (release 3, GB Compo 2021)",
+      "license": "Zlib",
+      "license_url": "https://github.com/tbsp/shock-lobster/blob/master/LICENSE",
+      "license_raw": [
+        "https://raw.githubusercontent.com/tbsp/shock-lobster/600c8e332881277304c3b0b593d9eeb11d6a8b60/LICENSE",
+        "https://raw.githubusercontent.com/tbsp/shock-lobster/600c8e332881277304c3b0b593d9eeb11d6a8b60/README.md"
+      ],
+      "license_text_quote": "Copyright (c) 2021 Dave VanEe. This software is provided 'as-is' ... Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely",
+      "license_notes": "Third-party assets credited in the README: music from GB Studio Community Assets (MIT; \"FridgeMusic\" by Tomas Danko CC BY 4.0), the Lucky Bestiary sprites by LuckyCassette (listing: \"Use in any project royalty free\"), the MinimalPixel font by Mounir Tohami and the Electrox font by Dennis Ludlow (licences not verified; the MinimalPixel page is gone). Published on the user's decision (2026-12-05), accepting the risk.",
+      "source_url": "https://github.com/tbsp/shock-lobster",
+      "category": "Action",
+      "age": 7,
+      "tags": [
+        "homebrew",
+        "action",
+        "retro"
+      ],
+      "description": "An electric lobster swims through the deep, zapping the creatures in its way. Pick pairs of skills, manage energy and charges, keep damage-over-time effects and buffs rolling, and unlock upgrades between runs. Made by Dave VanEe for the Game Boy Competition 2021, zlib licence; music by DeerTears, Tomas Danko and Tronimal (GB Studio Community Assets), monster graphics by LuckyCassette. Controls: arrows pick a pair of skills, X (A) / Z (B) use them, Enter (Start) pauses.",
+      "start_presses": [
+        [
+          6000,
+          "enter"
+        ],
+        [
+          7000,
+          "a"
+        ],
+        [
+          7500,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.shocklobster",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            6,
+            10,
+            154,
+            68
+          ]
+        }
+      }
+    },
+    {
+      "slug": "petris",
+      "title": "Petris",
+      "year": 2020,
+      "format": "gbc",
+      "creator": {
+        "id": "bbbbbr",
+        "name": "bbbbbr",
+        "url": "https://github.com/bbbbbr",
+        "bio": "Game Boy homebrew developer and GBDK-2020 contributor."
+      },
+      "rom_url": "https://raw.githubusercontent.com/bbbbbr/Petris/8e702a9d331f4b87419ace041a82f42706f30ad1/rom/Petris.gbc",
+      "rom_sha256": "444ef0e9943e16371534d980684fe8ad5a83aa63533741baf8e366582d62a38b",
+      "rom_info": "Game Boy Color only, 32K (release 1.1, GBDK-2020)",
+      "license": "CC-BY-NC-SA-4.0",
+      "license_url": "https://github.com/bbbbbr/Petris/blob/release_1.1_gbdk2020/LICENSE",
+      "license_raw": "https://raw.githubusercontent.com/bbbbbr/Petris/8e702a9d331f4b87419ace041a82f42706f30ad1/LICENSE",
+      "license_text_quote": "CC-BY-NC-SA: Attribution Non-Commercial Share Alike Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License ... For the purposes of this project \"Share Alike\" shall also include distribution of the source code and any changes to it.",
+      "license_notes": "Non-commercial licence: offered free of charge, with attribution to bbbbbr, the licence text in the package and a link to the unchanged source (ShareAlike). Music by Kruemel (crumb), GB Studio Community Assets (MIT). Published on the user's decision (2026-12-05), accepting the name/genre risk.",
+      "source_url": "https://github.com/bbbbbr/Petris",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro",
+        "non-commercial"
+      ],
+      "description": "Falling pieces with a twist: the pieces are parts of pets, and you score by completing whole cats, dogs and snakes, from head to tail. A colourful puzzle game for the Game Boy Color by bbbbbr, music by Kruemel (GB Studio Community Assets). Licensed CC BY-NC-SA 4.0 (non-commercial; free here) with the source on GitHub. Controls: arrows move, X (A) / Z (B) rotate, Enter (Start) pauses.",
+      "start_presses": [
+        [
+          5000,
+          "enter"
+        ],
+        [
+          6500,
+          "enter"
+        ],
+        [
+          7500,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.petris",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            4,
+            24,
+            146,
+            70
+          ]
+        }
+      }
+    },
+    {
+      "slug": "adjustris",
+      "title": "Adjustris",
+      "year": 2017,
+      "format": "gb",
+      "creator": {
+        "id": "tbsp",
+        "name": "Dave VanEe",
+        "url": "https://github.com/tbsp",
+        "bio": "Game Boy homebrew developer (tbsp): Shock Lobster, Adjustris."
+      },
+      "rom_url": "https://github.com/tbsp/Adjustris/releases/download/v1.1/adjustris.gb",
+      "rom_sha256": "b6c8affe6d906419cfc99ff459718f33a1868af03254a2f65cea2a9430394712",
+      "rom_info": "32K, MBC3 + battery (v1.1)",
+      "license": "CC0-1.0",
+      "license_url": "https://github.com/tbsp/Adjustris/blob/master/LICENSE.md",
+      "license_raw": "https://raw.githubusercontent.com/tbsp/Adjustris/d899e2f539c07ac49fd42c055605bf778a2df09d/LICENSE.md",
+      "license_text_quote": "To the extent possible under law, the author(s) have dedicated all copyright and related and neighboring rights to this software to the public domain worldwide.",
+      "license_notes": "Plays like a well-known falling-block game and has a \"-tris\" name (trademark risk); published under its original name on the user's decision (2026-12-05), accepting the risk.",
+      "source_url": "https://github.com/tbsp/Adjustris",
+      "category": "Puzzle",
+      "age": 3,
+      "tags": [
+        "homebrew",
+        "puzzle",
+        "retro"
+      ],
+      "description": "Falling-block puzzle with a twist: design your own pieces. Fit the falling pieces into complete lines, level up every 10 lines, and use the piece editor to make up to four sets of your own, saved on the cartridge. Made by Dave VanEe for the PDRoms Coding Competition 3.33, dedicated to the public domain (CC0). Controls: arrows move, X (A) / Z (B) rotate, Enter (Start) pauses, Tab (Select) exits when paused.",
+      "start_presses": [
+        [
+          4500,
+          "a"
+        ],
+        [
+          6000,
+          "a"
+        ],
+        [
+          7000,
+          "a"
+        ]
+      ],
+      "id": "org.pinstant.gameboy.adjustris",
+      "art": {
+        "icon": {
+          "src": "title",
+          "box": [
+            20,
+            2,
+            140,
+            98
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+DOOM shareware (v1.9) - data file doom1.wad
+
+DOOM name, logo and artwork (c) id Software; shareware data redistributed
+under its original terms. Not endorsed by id Software.
+
+content/doom1.wad is the unmodified shareware episode 1 ("Knee-Deep in the
+Dead") data file from id Software's shareware release doom19s.zip, as
+archived on the idgames archive (idstuff/doom/doom19s.zip):
+  doom1.wad  4,196,020 bytes  md5 f0cefca49926d00903cf57551d901abe
+It is distributed free of charge and unmodified, as the shareware release
+was. id Software's original README.TXT and ORDER.FRM from that release are
+included unchanged alongside this file. The registered episodes are not
+included. The Doom engine that runs it is a separate GPL-2.0 package
+(org.pinstant.engine.doom); no id Software executables are distributed.

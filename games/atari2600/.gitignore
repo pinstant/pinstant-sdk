@@ -1,0 +1,7 @@
+# generated / downloaded (see build_games.py); ROMs are fetched from their authors
+*/content/
+*/media/
+*/store/
+*/build/
+*/dist/
+*/LICENSE-game.txt

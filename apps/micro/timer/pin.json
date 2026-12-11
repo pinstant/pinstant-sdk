@@ -1,0 +1,59 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.micro.timer",
+    "title": "Timer",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "type": "app",
+    "category": "Utilities",
+    "presentation": "micro",
+    "description": "A stopwatch and a countdown timer in the mini-dash, so you can time a speedrun or a pizza without leaving your game. Open it from the mini-dash: the game stays paused underneath and loses nothing. Timers keep counting while the timer is closed, and a running countdown lights up its tile in the mini-dash when it reaches zero. Also opens over the dashboard.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/SOURCE.md"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "timer",
+      "stopwatch",
+      "utilities"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinui"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-O2",
+      "-Wno-unused-function"
+    ],
+    "stack_size": 262144,
+    "data": [],
+    "licenses": [
+      "../../../games/fonts/OFL.txt"
+    ]
+  }
+}

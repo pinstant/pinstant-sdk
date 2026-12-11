@@ -1,0 +1,136 @@
+{
+  "manifest": {
+    "id": "com.idsoftware.quake",
+    "title": "Quake",
+    "version": 6,
+    "version_name": "1.06-pin.6",
+    "creator": {
+      "id": "id-software",
+      "name": "id Software"
+    },
+    "category": "Shooter",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 16
+    },
+    "description": "id Software's Quake (1996), shareware episode 1 \"Dimension of the Doomed\", running on the GLQuake renderer through the Pinstant SDK's pgl on the V3D GPU at 1280x720, 60 fps. Keyboard: arrows or WASD move, Ctrl fire, Space or E jump, Enter/Esc menus. Mouse: look, left button fires, right jumps, wheel changes weapon. Sound through HDMI. Source code: GPL-2.0; game data: id Software shareware licence.",
+    "license": "GPL-2.0-only",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/ports-2026-12-11/SOURCE.md"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/id-Software/Quake"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/cl_demo.c",
+      "src/cl_input.c",
+      "src/cl_main.c",
+      "src/cl_parse.c",
+      "src/cl_tent.c",
+      "src/chase.c",
+      "src/cmd.c",
+      "src/common.c",
+      "src/console.c",
+      "src/crc.c",
+      "src/cvar.c",
+      "src/gl_draw.c",
+      "src/gl_mesh.c",
+      "src/gl_model.c",
+      "src/gl_refrag.c",
+      "src/gl_rlight.c",
+      "src/gl_rmain.c",
+      "src/gl_rmisc.c",
+      "src/gl_rsurf.c",
+      "src/gl_screen.c",
+      "src/gl_test.c",
+      "src/gl_warp.c",
+      "src/host.c",
+      "src/host_cmd.c",
+      "src/keys.c",
+      "src/menu.c",
+      "src/mathlib.c",
+      "src/net_loop.c",
+      "src/net_main.c",
+      "src/net_vcr.c",
+      "src/net_none.c",
+      "src/pr_cmds.c",
+      "src/pr_edict.c",
+      "src/pr_exec.c",
+      "src/r_part.c",
+      "src/sbar.c",
+      "src/sv_main.c",
+      "src/sv_phys.c",
+      "src/sv_move.c",
+      "src/sv_user.c",
+      "src/zone.c",
+      "src/view.c",
+      "src/wad.c",
+      "src/world.c",
+      "src/cd_null.c",
+      "src/snd_dma.c",
+      "src/snd_mem.c",
+      "src/snd_mix.c",
+      "src/snd_pin.c",
+      "src/sys_pi.c",
+      "src/gl_vidpi.c",
+      "src/in_pi.c",
+      "src/pin_glue.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pgl"
+    ],
+    "defines": [
+      "GLQUAKE",
+      "PI400",
+      "QUAKE_HUD=0",
+      "USE_AUDIO=1",
+      "PIN_SND"
+    ],
+    "cflags": [
+      "-fcommon",
+      "-fno-strict-aliasing",
+      "-fwrapv",
+      "-w"
+    ],
+    "stack_size": 1048576,
+    "data": [
+      {
+        "from": "data/id1",
+        "to": "id1"
+      }
+    ],
+    "licenses": [
+      "LICENSE",
+      "data/id1/SHAREWARE-LICENSE.txt"
+    ],
+    "media_variants": {
+      "official": {
+        "dir": "art/official-media",
+        "generate": [
+          "python",
+          "art/make_official_art.py"
+        ],
+        "license_note": "Quake name, logo and artwork (c) id Software; used under the shareware data's redistribution terms. Not endorsed by id Software.",
+        "description_append": "Quake name, logo and artwork (c) id Software; used under the shareware data's redistribution terms. Not endorsed by id Software."
+      }
+    },
+    "default_art": "official"
+  },
+  "sdk_min": "1.0.0-rc12"
+}

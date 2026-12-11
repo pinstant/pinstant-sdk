@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.gameboy.libbet",
+    "type": "game",
+    "title": "Libbet and the Magic Floor",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "pinobatch",
+      "name": "Damian Yerrick"
+    },
+    "category": "Puzzle",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Libbet the boulder girl finds a hall whose floor has a strange pattern. Roll and jump from tile to tile, only onto the same shade or the next brighter one, leaving a track behind you, and cover enough of the floor before you reach the exit. A puzzle game by Damian Yerrick, a Game Boy port of Martin Korth's Magic Floor, zlib licence. Controls: arrows roll, hold X (A) + arrow to jump, Enter (Start) to begin.",
+    "license": "Zlib",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/pinobatch/libbet"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/pinobatch/libbet"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/pinobatch/libbet/blob/master/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "puzzle",
+      "retro"
+    ],
+    "requires": {
+      "format": "gb"
+    },
+    "content": [
+      "content/game.gb"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

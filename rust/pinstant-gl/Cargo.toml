@@ -1,0 +1,11 @@
+[package]
+name = "pinstant-gl"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "pgl (OpenGL 1.1 subset on the V3D GPU) for Pinstant games in Rust"
+publish = false
+
+# Needs "libs": ["pgl"] in the game's pin.json build section.
+[dependencies]
+pinstant-sys = { path = "../pinstant-sys" }

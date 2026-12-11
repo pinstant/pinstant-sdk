@@ -1,0 +1,15 @@
+Quake shareware data (id1/pak0.pak)
+===================================
+
+pak0.pak is the data of the Quake 1.06 shareware episode ("Dimension of the
+Doomed"), Copyright (C) 1996 id Software, Inc. It is NOT covered by the GPL
+(which covers the Quake source code) nor by the Pinstant SDK's MIT licence.
+
+id Software released the shareware episode for free distribution: it may be
+copied and given away unmodified, but not sold or bundled for profit, and the
+registered episodes may not be distributed. See the LICINFO.TXT / ORDER.TXT
+files of the original shareware release for id Software's exact terms.
+
+File: id1/pak0.pak, 18,689,235 bytes, md5 5906e5998fc3d896ddaf5e6a62e03abb
+(the well-known shareware 1.06 pak). Source: archive.org item
+"quake-shareware-pak".

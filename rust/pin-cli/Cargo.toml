@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: MIT
+# The Pinstant SDK command line tools in Rust: one static binary, `pin`, with
+# every tool as a subcommand (pin ctl, ...), plus `pinctl` (= pin ctl) so the
+# existing command lines keep working. A host tool: its own workspace, apart
+# from the no_std game crates next to it.
+[package]
+name = "pin-cli"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Pinstant SDK tools (pin, pinctl)"
+publish = false
+
+[workspace]
+
+[lib]
+name = "pin_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pin"
+path = "src/main.rs"
+
+[[bin]]
+name = "pinctl"
+path = "src/bin/pinctl.rs"
+
+[[bin]]
+name = "pinpub"
+path = "src/bin/pinpub.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+socket2 = { version = "0.6", features = ["all"] }
+sha2 = "0.11"
+miniz_oxide = "0.9"
+gethostname = "1"
+base64 = "0.23.1"
+regex = "1.13.2"
+tar = "0.4.46"
+zstd = "0.14.5"
+glob = "0.3.4"
+png = "0.18.1"
+tempfile = "3.27.0"
+ureq = { version = "2", features = ["json"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+pathdiff = "0.2.3"
+roxmltree = "0.21"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

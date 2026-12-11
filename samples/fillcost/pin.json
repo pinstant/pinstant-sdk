@@ -1,0 +1,48 @@
+{
+  "sdk_min": "1.0.0-rc17",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.fillcost",
+    "title": "Fill cost",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "category": "Sample",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK measuring tool: how long the V3D GPU takes per pixel for pgl's fixed shader and each pgl effect program, and per extra off-screen job. Writes a table to the log.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pgl"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-unused-parameter"
+    ],
+    "stack_size": 262144,
+    "data": []
+  }
+}

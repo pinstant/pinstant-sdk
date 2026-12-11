@@ -1,0 +1,8 @@
+# HTTPS sample targets: one per line, at most 6.
+#   name  METHOD  url  [form body for POST]
+# "ca FILE.pem" adds trusted roots from a PEM file in the package (e.g. a
+# LAN test server with its own CA; see tests/host/https/make_certs.py).
+json   GET   https://jsonplaceholder.typicode.com/todos/1
+form   POST  https://postman-echo.com/post  name=Pi%20400&console=pinstant
+range  GET   https://speed.cloudflare.com/__down?bytes=100000  range=1000-1999
+speed  GET   https://speed.cloudflare.com/__down?bytes=25000000

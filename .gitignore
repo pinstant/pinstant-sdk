@@ -1,0 +1,46 @@
+build/
+tools/native/
+out/
+target/
+*.o
+*.a
+*.a.shipped
+*.elf
+*.tar.zst
+*.pak
+*.wad
+.env
+*.env
+!*.env.example
+__pycache__/
+*.pyc
+.venv/
+.msys*
+
+# Quake official-art variant: id Software artwork, never committed
+ports/quake/art/official/
+ports/quake/art/official-media/
+
+# Official Atari artwork supplied by the user (trademarked; never commit)
+ports/atari2600/art/official/
+ports/atari2600/art/official-media/
+
+# golden old-game binaries (tests/golden, docs/versioning.md) are kept on purpose
+!tests/golden/*.elf
+!tests/golden/*.tar.zst
+
+# Official Nintendo artwork supplied by the user (trademarked; never commit)
+ports/gameboy/art/official/
+ports/gameboy/art/official-media/
+
+# pinctl output that must never be committed: "get ... -" from old pinctl
+# versions wrote a file named "-"; console secrets (token hashes, store
+# credentials) and the PC's own pinctl token file; editor/backup copies.
+/-
+remote.json
+stores.json
+pinctl.json
+*.json.bak
+*.json.tmp
+*.bak
+*~

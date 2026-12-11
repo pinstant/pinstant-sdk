@@ -1,0 +1,57 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.httpsget",
+    "title": "HTTPS Sample",
+    "version": 1,
+    "version_name": "1.0.0",
+    "type": "app",
+    "category": "Internet",
+    "permissions": [
+      "net"
+    ],
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK sample: verified HTTPS with libpinhttp (pin_http.h). A JSON GET, a form POST and a download, with TLS details, handshake time, poll durations and peak heap on screen. Targets are in targets.txt.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinhttp"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-unused-parameter"
+    ],
+    "stack_size": 262144,
+    "data": [
+      {
+        "from": "targets.txt",
+        "to": "."
+      }
+    ]
+  }
+}

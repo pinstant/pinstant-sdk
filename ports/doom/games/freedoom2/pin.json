@@ -1,0 +1,60 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.freedoom.phase2",
+    "title": "Freedoom: Phase 2",
+    "version": 1,
+    "version_name": "0.13.0",
+    "creator": {
+      "id": "freedoom",
+      "name": "Freedoom project"
+    },
+    "category": "Shooter",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 16
+    },
+    "description": "Freedoom: Phase 2 (0.13.0): a 32-level megawad, a complete free game compatible with DOOM II. Made by the Freedoom project, free content under a BSD licence. Runs on the Doom engine (format doom-wad). Keyboard: arrows or WASD move, Ctrl fire, Space or E use, Shift run, 1-7 weapons, Tab map, Enter/Esc menus.",
+    "license": "BSD-3-Clause",
+    "links": [
+      {
+        "type": "website",
+        "url": "https://freedoom.github.io/"
+      },
+      {
+        "type": "source",
+        "url": "https://github.com/freedoom/freedoom"
+      }
+    ],
+    "requires": {
+      "format": "doom-wad"
+    },
+    "content": [
+      "content/freedoom2.wad"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "fps",
+      "retro",
+      "free"
+    ]
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "COPYING.txt",
+      "CREDITS.txt"
+    ]
+  }
+}

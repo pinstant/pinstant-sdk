@@ -1,0 +1,57 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.snake",
+    "title": "Snake",
+    "version": 2,
+    "version_name": "1.0.1",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "category": "Arcade",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "The classic, made smooth: steer a growing snake round the board, eat the fruit and don't bite your own tail or hit the walls. Every fifth fruit drops a golden star worth more the faster you reach it, and the snake speeds up as it grows. Glides at 60 fps on the GPU at 1080p, with a self-playing demo on the title screen and your best score saved. Controls: arrows or WASD (or the d-pad / left stick) to turn, Enter to start, Esc for the pause menu. A native Pinstant reference game written in C (MIT); its source is in the Pinstant SDK under games/snake.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "arcade",
+      "classic",
+      "casual",
+      "high-score",
+      "family"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pgl"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-O2"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "../fonts/OFL.txt"
+    ]
+  }
+}

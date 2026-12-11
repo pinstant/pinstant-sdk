@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""gen_state.py - generate src/z26_state.inc, the save-state code of the
+Atari 2600 engine, from the z26 core's file-scope variables.
+
+z26 keeps all emulator state in ~300 global variables spread over its
+unity-build files. This script asks clang for the AST of src/z26_core.c,
+lists every file-scope variable defined there, drops the ones that are not
+machine state (front-end buffers, file names, constant tables, input) and
+writes a table {name, address, size, kind}. A state file is a list of
+tagged records (name, size, bytes), so a state survives a rebuild as long
+as the variables keep their names and sizes; records that don't match are
+skipped and reported. Pointer variables (z26 keeps pointers into its own
+tables) are stored as offsets from a reference symbol and relocated on load,
+so states also survive a different load address.
+
+Run after changing z26/ or z26_core.c:  python tools/gen_state.py
+(needs clang on PATH). Part of the GPL-2.0 Atari 2600 engine.
+"""
+import os, re, subprocess, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PORT = os.path.dirname(HERE)
+
+# Not machine state (or rebuilt on load / per cartridge / per session).
+EXCLUDE = {
+    # front end / service
+    'srv_micky_x', 'srv_micky_y', 'srv_mouse_button', 'z26cli', 'z26gui', 'z26home', 'z26log',
+    'z26wav', 'zlog', 'a26_status_frames', 'a26_status', 'key_state', 'FileName', 'msg', 'stat_msg',
+    'WorkPercent', 'screen_width', 'screen_height', 'win_width', 'win_height', 'MessageCode',
+    'status_timer', 'ShowFPS', 'SoundQ', 'SQ_Max', 'KeyTable', 'JoystickAxis', 'JoystickButton',
+    'StartInGUI', 'LaunchedFromCommandline', 'MyTime', 'Seconds', 'theme', 'FullScreen', 'Vsync',
+    'VideoMode', 'DoScanline', 'width_adjust', 'ShowLineCount', 'TraceCount', 'OldTraceCount',
+    'UserTraceCount', 'TraceEnabled', 'UserTraceEnabled', 'parmfp', 'ROMLoaded',
+    # cartridge image and screen: reloaded / redrawn
+    'CartRom', 'CartSize', 'crc', 'PCXPalette', 'RealScreenBuffer1', 'RealScreenBuffer2',
+    # Kid Vid tape files
+    'SampleFile', 'SharedSampleFile',
+    # constant tables that are not declared const (checked: never written)
+    'Player_1_hard', 'Paddle_0', 'Paddle_1', 'Paddle_3', 'MPdir_1', 'MPdir_2', 'MPdir_3', 'joy_rev',
+    'keypad_3', 'keypad_2', 'driving_con_2', 'driving_con_3', 'DeepHMOVE', 'WeirdRespCorrection',
+    'PFDelay', 'BallSize', 'TIAReflect8', 'MissileOffset', 'MaxMotion', 'InstList', 'AccessList',
+    'TIAList', 'RIOTList1', 'RIOTList2', 'ti_show_op_fnc', 'Bit4', 'Bit5', 'Bit5T', 'Div31', 'Div6',
+    'brightness', 'warmth', 'TrakBallTableST_V', 'TrakBallTableST_H', 'TrakBallTableAM_V',
+    'TrakBallTableAM_H', 'TrakBallTableTB_V', 'TrakBallTableTB_H',
+}
+# Mutable pointers whose names look like tables.
+INCLUDE = {'PixelColorTable'}
+# Constant data that happens not to be declared const (tables, strings).
+EXCLUDE_RE = [r'^cli_controllers$', r'^SongPositions$', r'^SongStart$', r'^Kool$', r'^Boxing$',
+              r'^BLACKLIST$', r'_colours$', r'^[A-Z][A-Za-z0-9]*Table[0-9]*$', r'Tab$',
+              r'^NTSC_', r'^PAL_', r'^SECAM_', r'^CosmicGraphicsTable$', r'^PFClockToBit',
+              r'^TIADisplayToColour', r'_Sprite$', r'_RegularTable$', r'_MultipleTable$',
+              r'_SizeTable$', r'_MultipleSizeTable$', r'^HMOVE', r'^Ram[A-Z]', r'^ColorTab$',
+              r'^SCBIOS', r'^Controllers?$', r'^MPdirection$']
+
+def ast_vars():
+    cmd = ['clang', '-std=gnu99', '-fsyntax-only', '-w', '-I' + os.path.join(PORT, 'src'),
+           '-Xclang', '-ast-dump', os.path.join(PORT, 'src', 'z26_core.c')]
+    out = subprocess.run(cmd, capture_output=True, text=True, errors='replace').stdout
+    seen, res = set(), []
+    for line in out.splitlines():
+        if not line.startswith('|-VarDecl '):
+            continue
+        m = re.match(r"\|-VarDecl 0x[0-9a-f]+ (?:prev 0x[0-9a-f]+ )?<.*?> (?:col|line):[0-9:]+ "
+                     r"(?:used |referenced )?([A-Za-z_][A-Za-z0-9_]*) '([^']*)'(?::'([^']*)')?(.*)$", line)
+        if not m:
+            continue
+        name, ty, canon, rest = m.group(1), m.group(2), m.group(3) or m.group(2), m.group(4)
+        if ' extern' in rest or name in seen:
+            continue
+        seen.add(name)
+        res.append((name, canon))
+    return res
+
+def classify(name, ty):
+    if name in INCLUDE:
+        return 'ptr'
+    if name in EXCLUDE or any(re.search(p, name) for p in EXCLUDE_RE) or re.match(r'^M?[PM]_[0-7]$', name):
+        return None
+    if ty.startswith('const ') or '(*' in ty or 'FILE' in ty:
+        return None                      # constants, function pointers (set per cartridge)
+    if '*' in ty:
+        return 'ptr'
+    return 'data'
+
+def main():
+    vs = ast_vars()
+    rows, skipped = [], []
+    for name, ty in vs:
+        k = classify(name, ty)
+        (rows if k else skipped).append((name, ty, k))
+    out = ['/* z26_state.inc - GENERATED by tools/gen_state.py from the z26 core\'s',
+           ' * file-scope variables; do not edit. Included at the end of z26_core.c.',
+           ' * Part of the GPL-2.0 Atari 2600 engine (ports/atari2600). */',
+           '#define A26_ST_DATA 0', '#define A26_ST_PTR  1',
+           'struct a26_var { const char *name; void *addr; uint32_t size; uint32_t kind; };',
+           'static const struct a26_var a26_vars[] = {']
+    for name, ty, k in rows:
+        out.append('    { "%s", (void *)&%s, sizeof %s, %s },   /* %s */' %
+                   (name, name, name, 'A26_ST_PTR' if k == 'ptr' else 'A26_ST_DATA', ty))
+    out.append('};')
+    out.append('#define A26_NVARS (sizeof a26_vars / sizeof a26_vars[0])')
+    out.append('#include "a26_state_impl.h"')
+    open(os.path.join(PORT, 'src', 'z26_state.inc'), 'w', newline='\n').write('\n'.join(out) + '\n')
+    print('gen_state: %d state variables, %d skipped' % (len(rows), len(skipped)))
+    if '-v' in sys.argv:
+        for name, ty, k in rows: print('  state %-28s %s' % (name, ty))
+        for name, ty, k in skipped: print('  skip  %-28s %s' % (name, ty))
+
+if __name__ == '__main__':
+    main()

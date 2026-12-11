@@ -1,0 +1,136 @@
+{
+  "manifest": {
+    "id": "org.pinstant.engine.gameboy",
+    "type": "engine",
+    "title": "Game Boy Engine",
+    "version": 2,
+    "version_name": "0.1.1 (SameBoy 1.0.5)",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "category": "Engines",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Runs Game Boy and Game Boy Color cartridges. Based on the SameBoy emulation core by Lior Halphon (Expat licence): accurate CPU, picture and sound, Game Boy Color double speed and colour palettes, and the common cartridge types (MBC1, MBC2, MBC3 with its real-time clock, MBC5, MBC7, HuC1, HuC3, MMM01, TPP1, Pocket Camera). Starts with SameBoy's own open-source boot ROMs, not Nintendo's. Sharp, square pixels at the largest whole size that fits the screen. Battery saves are kept in the game's save folder. Keyboard: arrows = d-pad, X or Space = A, Z or Ctrl = B, Enter = Start, Tab = Select, F1 = reset. Home menu: 4 save-state slots, reset, Game Boy / Game Boy Color hardware choice and the Game Boy screen colours.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/LIJI32/SameBoy"
+      },
+      {
+        "type": "website",
+        "url": "https://sameboy.github.io/"
+      }
+    ],
+    "tags": [
+      "emulator",
+      "retro"
+    ],
+    "provides": [
+      {
+        "format": "gb",
+        "name": "Game Boy",
+        "kind": "system",
+        "extensions": [
+          ".gb"
+        ],
+        "format_api": 1,
+        "system": {
+          "name": "Game Boy",
+          "maker": "Nintendo",
+          "year": 1989,
+          "generation": 4,
+          "description": "The Game Boy put a cartridge console in a pocket in 1989: a four-shade green screen, four-channel stereo sound through the headphone socket, and batteries that lasted for days. Hundreds of millions were sold, and its tiny, well-documented hardware keeps a lively homebrew scene making new games today.",
+          "media": {
+            "icon": "media/systems/gb/icon.png",
+            "hero": "media/systems/gb/hero.png",
+            "logo": "media/systems/gb/logo.png",
+            "card": "media/systems/gb/card.png"
+          }
+        }
+      },
+      {
+        "format": "gbc",
+        "name": "Game Boy Color",
+        "kind": "system",
+        "extensions": [
+          ".gbc",
+          ".cgb"
+        ],
+        "format_api": 1,
+        "system": {
+          "name": "Game Boy Color",
+          "maker": "Nintendo",
+          "year": 1998,
+          "generation": 5,
+          "description": "The Game Boy Color added a colour screen with up to 56 colours at once, a CPU that can run at double speed and more memory, while still playing the original Game Boy cartridges. Homebrew authors still write new games for it with modern tools such as GB Studio, GBDK and RGBDS.",
+          "media": {
+            "icon": "media/systems/gbc/icon.png",
+            "hero": "media/systems/gbc/hero.png",
+            "logo": "media/systems/gbc/logo.png",
+            "card": "media/systems/gbc/card.png"
+          }
+        }
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/gb_main.c",
+      "src/sb_libc.c",
+      "sameboy/Core/*.c"
+    ],
+    "include": [
+      "src",
+      "src/compat",
+      "sameboy/Core"
+    ],
+    "libs": [],
+    "defines": [
+      "GB_INTERNAL",
+      "GB_DISABLE_DEBUGGER",
+      "GB_DISABLE_CHEATS",
+      "GB_DISABLE_REWIND",
+      "GB_DISABLE_TIMEKEEPING",
+      "GB_VERSION=\"1.0.5\"",
+      "GB_COPYRIGHT_YEAR=\"2026\""
+    ],
+    "cflags": [
+      "-std=gnu11",
+      "-O2",
+      "-fno-strict-aliasing",
+      "-include",
+      "sb_compat.h",
+      "-w"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "LICENSE",
+      "sameboy/LICENSE-SameBoy.txt"
+    ],
+    "media_variants": {
+      "official": {
+        "dir": "art/official-media",
+        "generate": [
+          "python",
+          "art/make_official_art.py"
+        ],
+        "license_note": "Game Boy name, logo and artwork (c) Nintendo; used without endorsement.",
+        "description_append": "Game Boy name, logo and artwork (c) Nintendo; used without endorsement."
+      }
+    }
+  },
+  "sdk_min": "1.0.0-rc12"
+}

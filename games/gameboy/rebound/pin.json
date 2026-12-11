@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.gameboy.rebound",
+    "type": "game",
+    "title": "Rebound",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "deved",
+      "name": "DevEd"
+    },
+    "category": "Platformer",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "A bouncing-ball platformer for the Game Boy Color: the ball never stops bouncing, so steer it through the levels, time your bounces and collect what you can. Made by DevEd for the Game Boy Competition 2021, with his own DevSound music. MIT licence. Controls: arrows steer, X (A) and Z (B) act, Enter (Start) starts and pauses.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/DevEd2/Rebound"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/DevEd2/Rebound"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/DevEd2/Rebound/blob/main/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "platformer",
+      "retro"
+    ],
+    "requires": {
+      "format": "gbc"
+    },
+    "content": [
+      "content/game.gbc"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

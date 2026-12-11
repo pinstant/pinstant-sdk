@@ -1,0 +1,61 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.saver.pipes-vulkan",
+    "title": "Pipes (Vulkan)",
+    "version": 2,
+    "version_name": "0.2.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "type": "app",
+    "category": "Screen savers",
+    "description": "Experimental native Vulkan Pipes with binary semaphore reuse, asynchronous OS CL execution and independent worker progress. Requires PTH1 minor 4. The dashboard and original pgl Pipes remain available.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/SOURCE.md"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "3d",
+      "retro"
+    ],
+    "suspend": "none"
+  },
+  "build": {
+    "sources": [
+      "../pipes/src/main.c",
+      "src/pipes_vk.c",
+      "../common/ss.c"
+    ],
+    "include": [
+      "src",
+      "../common"
+    ],
+    "libs": [
+      "pinvulkan"
+    ],
+    "defines": [
+      "PIN_PIPES_VULKAN",
+      "SS_NO_GL"
+    ],
+    "cflags": [
+      "-Wall",
+      "-O2",
+      "-Wno-unused-function"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": []
+  }
+}

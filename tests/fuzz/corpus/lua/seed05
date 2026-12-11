@@ -1,0 +1,1 @@
+function f(s) return select("#", pcall(error, setmetatable({}, {__tostring=function() return "x" end}))) end

@@ -1,0 +1,92 @@
+/*
+ * sdl_keys.h - the SDLK_* key names z26 controls.c uses, as USB HID usages.
+ * KeyTable[] (512 entries) is filled by the front end with these codes; the
+ * names keep controls.c unmodified. Part of the GPL-2.0 Atari 2600 engine.
+ */
+#ifndef A26_SDL_KEYS_H
+#define A26_SDL_KEYS_H
+#define SDLK_0           0x27
+#define SDLK_1           0x1E
+#define SDLK_2           0x1F
+#define SDLK_3           0x20
+#define SDLK_4           0x21
+#define SDLK_5           0x22
+#define SDLK_6           0x23
+#define SDLK_7           0x24
+#define SDLK_8           0x25
+#define SDLK_9           0x26
+#define SDLK_BACKQUOTE   0x35
+#define SDLK_BACKSLASH   0x31
+#define SDLK_BACKSPACE   0x2A
+#define SDLK_COLON       0x33
+#define SDLK_COMMA       0x36
+#define SDLK_DOWN        0x51
+#define SDLK_EQUALS      0x2E
+#define SDLK_ESCAPE      0x29
+#define SDLK_F1          0x3A
+#define SDLK_F10         0x43
+#define SDLK_F11         0x44
+#define SDLK_F12         0x45
+#define SDLK_F14         0x69
+#define SDLK_F15         0x6A
+#define SDLK_F2          0x3B
+#define SDLK_F3          0x3C
+#define SDLK_F4          0x3D
+#define SDLK_F5          0x3E
+#define SDLK_F6          0x3F
+#define SDLK_F7          0x40
+#define SDLK_F8          0x41
+#define SDLK_F9          0x42
+#define SDLK_HOME        0x4A
+#define SDLK_KP_2        0x5A
+#define SDLK_KP_3        0x5B
+#define SDLK_KP_4        0x5C
+#define SDLK_KP_6        0x5E
+#define SDLK_KP_7        0x5F
+#define SDLK_KP_8        0x60
+#define SDLK_KP_9        0x61
+#define SDLK_LALT        0xE2
+#define SDLK_LCTRL       0xE0
+#define SDLK_LEFT        0x50
+#define SDLK_LGUI        0xE3
+#define SDLK_LSHIFT      0xE1
+#define SDLK_MINUS       0x2D
+#define SDLK_PAGEDOWN    0x4E
+#define SDLK_PAGEUP      0x4B
+#define SDLK_PERIOD      0x37
+#define SDLK_RALT        0xE6
+#define SDLK_RCTRL       0xE4
+#define SDLK_RETURN      0x28
+#define SDLK_RGUI        0xE7
+#define SDLK_RIGHT       0x4F
+#define SDLK_RSHIFT      0xE5
+#define SDLK_SLASH       0x38
+#define SDLK_TAB         0x2B
+#define SDLK_UP          0x52
+#define SDLK_a           0x04
+#define SDLK_b           0x05
+#define SDLK_c           0x06
+#define SDLK_d           0x07
+#define SDLK_e           0x08
+#define SDLK_f           0x09
+#define SDLK_g           0x0A
+#define SDLK_h           0x0B
+#define SDLK_i           0x0C
+#define SDLK_j           0x0D
+#define SDLK_k           0x0E
+#define SDLK_l           0x0F
+#define SDLK_m           0x10
+#define SDLK_n           0x11
+#define SDLK_o           0x12
+#define SDLK_p           0x13
+#define SDLK_q           0x14
+#define SDLK_r           0x15
+#define SDLK_s           0x16
+#define SDLK_t           0x17
+#define SDLK_u           0x18
+#define SDLK_v           0x19
+#define SDLK_w           0x1A
+#define SDLK_x           0x1B
+#define SDLK_y           0x1C
+#define SDLK_z           0x1D
+#endif

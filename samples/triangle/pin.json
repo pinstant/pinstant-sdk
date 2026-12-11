@@ -1,0 +1,48 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.triangle",
+    "title": "Triangle",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "category": "Sample",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK sample: a spinning triangle drawn by the V3D GPU through pgl (OpenGL 1.1 subset).",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pgl"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-unused-parameter"
+    ],
+    "stack_size": 262144,
+    "data": []
+  }
+}

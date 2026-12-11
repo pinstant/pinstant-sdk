@@ -1,0 +1,12 @@
+* text=auto
+*.sh text eol=lf
+tools/pin text eol=lf
+tools/native-launcher text eol=lf
+tools/bin/* text eol=lf
+tools/*.cmd text eol=crlf
+*.S text eol=lf
+*.png binary
+*.jpg binary
+
+*.sh text eol=lf
+*.zst binary

@@ -1,0 +1,1 @@
+goto done; do local x <close> = nil end ::done:: function f(...) return string.format("%5.2f %q", 1/3, ...) end

@@ -1,0 +1,52 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "manifest": {
+    "id": "org.pinstant.2048",
+    "title": "2048",
+    "version": 2,
+    "version_name": "1.0.1",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "category": "Puzzle",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Slide the whole grid, merge equal numbers and build your way to the 2048 tile. Tiles glide and pop at 60 fps on the GPU at 1080p; undo your last move, keep going past 2048 and pick up your game exactly where you left it (the board is saved as you play). Controls: arrows or WASD (or the d-pad / left stick) to slide, Backspace to undo, Esc for the menu. Our own implementation of 2048, the game by Gabriele Cirulli (link below); a native Pinstant reference game written in Rust (MIT), with its source in the Pinstant SDK under games/2048.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "website",
+        "url": "https://github.com/gabrielecirulli/2048"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "puzzle",
+      "numbers",
+      "casual",
+      "classic",
+      "family"
+    ]
+  },
+  "build": {
+    "lang": "rust",
+    "cargo": ".",
+    "libs": [
+      "pgl"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "../fonts/OFL.txt"
+    ]
+  }
+}

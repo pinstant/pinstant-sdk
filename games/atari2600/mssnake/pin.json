@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.mssnake",
+    "type": "game",
+    "title": "Ms Snake!",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "mad4j",
+      "name": "Daniele Olmisani, Luca Olmisani and Maria Segnalini"
+    },
+    "category": "Arcade",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "The classic snake game, Atari style: steer Ms Snake around the arena, gobble the food and grow longer with every bite, and never run into the walls or your own tail. Atari 2600 homebrew by Daniele Olmisani, Luca Olmisani and Maria Segnalini, written in batari Basic, GPL-3.0 (source on GitHub). Controls: joystick steers, fire starts.",
+    "license": "GPL-3.0-only",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/mad4j/atari-mssnake"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/mad4j/atari-mssnake"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/mad4j/atari-mssnake/blob/master/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "arcade",
+      "retro"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

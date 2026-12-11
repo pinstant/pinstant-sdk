@@ -1,0 +1,12 @@
+[package]
+name = "host-2048"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "PC test harness for 2048: runs the game on a virtual 60 Hz clock and writes frames"
+
+[[bin]]
+name = "host2048"
+path = "src/main.rs"
+
+[workspace]

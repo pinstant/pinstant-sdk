@@ -1,0 +1,21 @@
+{
+  "id": "org.pinstant.bridge.folder",
+  "type": "bridge",
+  "title": "Game files folder",
+  "version": 1,
+  "version_name": "1.0.0",
+  "creator": { "id": "pinstant", "name": "Pinstant" },
+  "description": "Shows the game files in a folder you choose as a store section. Each file becomes an item you can install for the engine that plays its format. Nothing leaves the console.",
+  "license": "MIT",
+  "bridge": {
+    "api": 1,
+    "script": "bridge.lua",
+    "delivers": ["data"],
+    "formats": ["nes", "snes", "megadrive", "gb", "gbc", "gba", "mastersystem", "gamegear", "sg1000", "pce", "lynx", "ngpc", "32x", "atari2600"],
+    "id_prefix": "bridged.folder",
+    "hosts": [],
+    "folders": ["games"],
+    "check_hours": 24,
+    "max_item_mb": 64
+  }
+}

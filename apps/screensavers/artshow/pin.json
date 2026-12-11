@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0-rc14",
+  "manifest": {
+    "id": "org.pinstant.saver.artshow",
+    "title": "Game Art",
+    "version": 2,
+    "version_name": "1.0.1",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "type": "app",
+    "category": "Screen savers",
+    "description": "A slow slideshow of game art from your store: screenshots, hero, card and cover art of random games, with a gentle Ken Burns drift, crossfades and the game's title and system as a quiet caption. Recent art is kept on the card, so the show starts at once and still works offline. Uses the network read-only. A screensaver: it starts when the dashboard has been idle, and any key or button returns you to the dashboard at once.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/SOURCE.md"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "tags": [
+      "slideshow",
+      "art"
+    ],
+    "permissions": [
+      "net"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.c",
+      "../common/ss.c"
+    ],
+    "include": [
+      "src",
+      "../common",
+      "../../../runtime/libpinsys",
+      "../../../runtime/libpinshell"
+    ],
+    "libs": [
+      "pgl",
+      "pinhttp"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-O2",
+      "-Wno-unused-function"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "../../../games/fonts/OFL.txt"
+    ]
+  }
+}

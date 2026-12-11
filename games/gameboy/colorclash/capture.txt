@@ -1,0 +1,63 @@
+raw 18600 title
+shot 18600 shot0
+key 19000 28 1
+key 19120 28 0
+key 21000 1b 1
+key 21120 1b 0
+key 21450 4f 1
+key 21650 4f 0
+key 21900 1b 1
+shot 22000 shot1
+raw 22000 play1
+key 22020 1b 0
+key 22349 1b 1
+key 22469 1b 0
+key 22799 50 1
+key 23199 50 0
+key 23249 1b 1
+key 23369 1b 0
+key 23699 4f 1
+key 23999 4f 0
+shot 24000 shot2
+raw 24000 play2
+key 24149 1b 1
+key 24269 1b 0
+key 24599 4f 1
+key 24799 4f 0
+key 25049 1b 1
+key 25169 1b 0
+key 25499 1b 1
+key 25619 1b 0
+key 25949 50 1
+shot 26000 shot3
+raw 26000 play3
+key 26349 50 0
+key 26399 1b 1
+key 26519 1b 0
+key 26849 4f 1
+key 27149 4f 0
+key 27299 1b 1
+key 27419 1b 0
+key 27749 4f 1
+key 27949 4f 0
+shot 28000 shot4
+raw 28000 play4
+key 28199 1b 1
+key 28319 1b 0
+key 28649 1b 1
+key 28769 1b 0
+key 29099 50 1
+key 29499 50 0
+key 29549 1b 1
+key 29669 1b 0
+key 29999 4f 1
+shot 30000 shot5
+raw 30000 play5
+key 30299 4f 0
+key 30449 1b 1
+key 30569 1b 0
+key 30899 4f 1
+key 31099 4f 0
+key 31349 1b 1
+key 31469 1b 0
+end 31000

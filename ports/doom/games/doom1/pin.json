@@ -1,0 +1,68 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.idsoftware.doom",
+    "title": "DOOM (Shareware)",
+    "version": 1,
+    "version_name": "1.9 shareware",
+    "creator": {
+      "id": "id-software",
+      "name": "id Software"
+    },
+    "category": "Shooter",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 16
+    },
+    "description": "id Software's DOOM (1993), shareware episode 1 \"Knee-Deep in the Dead\" (v1.9, nine levels). Runs on the Doom engine (format doom-wad). Keyboard: arrows or WASD move, Ctrl fire, Space or E use, Shift run, 1-7 weapons, Tab map, Enter/Esc menus.",
+    "license": "LicenseRef-id-Software-Shareware",
+    "links": [
+      {
+        "type": "website",
+        "url": "https://www.idsoftware.com/"
+      },
+      {
+        "type": "source",
+        "url": "https://github.com/id-Software/DOOM"
+      }
+    ],
+    "tags": [
+      "fps",
+      "retro",
+      "classic"
+    ],
+    "requires": {
+      "format": "doom-wad"
+    },
+    "content": [
+      "content/doom1.wad"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "SHAREWARE-LICENSE.txt",
+      "id-docs/README.TXT",
+      "id-docs/ORDER.FRM"
+    ],
+    "media_variants": {
+      "official": {
+        "dir": "media",
+        "license_note": "DOOM name, logo and artwork © id Software; shareware data redistributed under its original terms. Not endorsed by id Software.",
+        "description_append": "DOOM name, logo and artwork © id Software; shareware data redistributed under its original terms. Not endorsed by id Software."
+      }
+    }
+  }
+}

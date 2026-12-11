@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.happybird",
+    "type": "game",
+    "title": "Paul's HappyBird",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "steux",
+      "name": "Bruno Steux"
+    },
+    "category": "Arcade",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "A cheerful one-button flyer: tap fire to flap, glide through the gaps between the pipes and see how far you get. Normal and Pro modes, smooth colourful graphics and music that push the 2600 hard. Atari 2600 homebrew by Bruno Steux, written in C with his cc2600 compiler, GPL-3.0 (source on GitHub). Controls: fire flaps; the TV-type switch (F3) pauses.",
+    "license": "GPL-3.0-only",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/steux/happybird"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/steux/happybird"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/steux/happybird/blob/main/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "arcade",
+      "retro"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

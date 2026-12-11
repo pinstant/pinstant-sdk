@@ -1,0 +1,25 @@
+{
+  "about": "The store requests a console makes, as the client code builds them. Each path is the format string at the given place in the SDK with the test values filled in. {id} is the first listed item, {v} its version. tests/host/run_bridge_tests.py replays them against a bridge and checks the fields the client reads.",
+  "requests": [
+    {"from": "libpinshell/shell_store.c:1557, libpinsys pinsys_store_fetch_identity", "path": "/api/v1/store", "status": 200, "keys": ["store_id", "name", "description", "api_version"]},
+    {"from": "libpinshell/shell_store.c:1547", "path": "/api/v1/categories", "status": 200, "keys": ["categories"]},
+    {"from": "libpinshell/shell_store.c:513", "path": "/api/v1/games?per_page=100&q=&category=&creator=", "status": 200, "keys": ["games"], "summary": true},
+    {"from": "libpinshell/shell_store.c:513 (a search)", "path": "/api/v1/games?per_page=100&q=zzzz-no-such&category=&creator=", "status": 200, "keys": ["games"], "empty": true},
+    {"from": "libpinshell/shell_store.c:513 (a creator page)", "path": "/api/v1/games?per_page=100&q=&category=&creator=someone", "status": 200, "keys": ["games"], "empty": true},
+    {"from": "libpinshell/shell_store.c:892, libpinsys/pinsys_engines.c:618", "path": "/api/v1/games?type=engine&format=nes&per_page=100", "status": 200, "keys": ["games"], "empty": true},
+    {"from": "libpinshell/shell_store.c:700", "path": "/api/v1/creators/someone", "status": 404, "keys": ["error", "code"]},
+    {"from": "libpinshell/shell_store.c:1554", "path": "/api/v1/me/library", "status": 404, "keys": ["error", "code"]},
+    {"from": "libpinshell/shell_store.c:742, libpinsys/pinsys_install.c:762", "path": "/api/v1/games/{id}", "status": 200, "keys": ["id", "title", "latest_version", "description", "links", "screenshots", "origin"], "detail": true},
+    {"from": "libpinsys/pinsys_install.c:762 (phase 1 adds ?prepare=1)", "path": "/api/v1/games/{id}?prepare=1", "status": 200, "keys": ["id", "full"], "full": true},
+    {"from": "libpinsys/pinsys_install.c:794", "path": "/api/v1/games/{id}/update?from=0", "status": 200, "keys": ["latest", "full", "deltas"], "full": true},
+    {"from": "libpinshell/shell_auto.c:212", "path": "/api/v1/games/{id}/update?from={v}&channel=stable", "status": 200, "keys": ["latest", "deltas", "channel", "withdrawn_from"], "latest_is_from": true},
+    {"from": "libpinshell/shell_auto.c:196 (the automatic updater's look; nothing newer, so nothing is built)", "path": "/api/v1/games/{id}?prepare=newer&from={v}", "status": 200, "keys": ["id", "versions", "origin"], "versions": true},
+    {"from": "libpinshell/shell_auto.c:149", "path": "/api/v1/games/{id}/versions/{v}/manifest", "status": 200, "keys": ["id", "version", "files"], "manifest": true},
+    {"from": "libpinsys/pinsys_core.c:392 (pinsys_download)", "path": "{full.url}", "status": 200, "file": true},
+    {"from": "libpinsys/pinsys_core.c:394 (resume: Range: bytes=N-)", "path": "{full.url}", "range": [1000, null], "status": 206, "file": true},
+    {"from": "libpinshell/shell_auto.c:149 (a version the bridge never built)", "path": "/api/v1/games/{id}/versions/999999/manifest", "status": 404, "keys": ["error", "code"]},
+    {"from": "any client", "path": "/api/v1/games/not.from.this.bridge", "status": 404, "keys": ["error", "code"]},
+    {"from": "any client", "path": "/files/..%2f..%2fstores.json", "status": 404, "keys": ["error", "code"]},
+    {"from": "any client", "path": "/files/bridged.folder.x-1.tar.zst/../../x", "status": 404, "keys": ["error", "code"]}
+  ]
+}

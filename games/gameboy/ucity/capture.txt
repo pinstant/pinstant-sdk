@@ -1,0 +1,51 @@
+raw 4000 title
+shot 4000 shot0
+key 4500 28 1
+key 4620 28 0
+key 6000 51 1
+key 6120 51 0
+key 7000 1b 1
+key 7120 1b 0
+key 10000 1b 1
+key 10120 1b 0
+key 13000 28 1
+key 13120 28 0
+key 15000 1b 1
+key 15120 1b 0
+shot 22500 shot1
+raw 22500 play1
+key 25000 28 1
+key 25120 28 0
+key 28000 4f 1
+key 28600 4f 0
+shot 28800 shot2
+raw 28800 play2
+key 29000 51 1
+key 29600 51 0
+key 30000 28 1
+key 30120 28 0
+shot 31200 shot3
+raw 31200 play3
+key 31500 1b 1
+key 31620 1b 0
+shot 32500 shot4
+raw 32500 play4
+key 33000 1d 1
+key 33120 1d 0
+key 34000 4f 1
+key 34800 4f 0
+key 35500 28 1
+key 35620 28 0
+key 37000 51 1
+key 37120 51 0
+key 38000 1b 1
+key 38120 1b 0
+key 39500 1d 1
+key 39620 1d 0
+key 41000 1b 1
+key 41120 1b 0
+key 42500 1d 1
+key 42620 1d 0
+shot 44000 shot5
+raw 44000 play5
+end 45000

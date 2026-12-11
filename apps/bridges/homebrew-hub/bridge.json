@@ -1,0 +1,26 @@
+{
+  "id": "org.pinstant.bridge.homebrew-hub",
+  "type": "bridge",
+  "title": "Homebrew Hub",
+  "version": 2,
+  "version_name": "1.1.0",
+  "creator": { "id": "pinstant", "name": "Pinstant" },
+  "description": "Homebrew for Game Boy, Game Boy Color, Game Boy Advance and NES from Homebrew Hub (https://hh.gbdev.io), the gbdev community's archive. The games are not part of this store and are not made or checked by Pinstant: they are other people's work, hosted by Homebrew Hub, a third-party site.\n\nWhat it shows: every Homebrew Hub entry for those systems that has a file an engine can play. Each item shows its developer, a link to its Homebrew Hub page and the licence its entry states, when it states one; many entries state none. Homebrew Hub describes its contents and how to ask for a removal at https://hh.gbdev.io/disclaimer.\n\nWhat it contacts and downloads: your console talks to hh3.gbdev.io only. It reads the catalogue (titles, descriptions, one screenshot per item) and, when you install an item, downloads that one game file (up to 64 MB) straight from Homebrew Hub. Nothing about what you browse or install through this bridge is sent to the Pinstant store.\n\nCatalogue and files: Homebrew Hub, https://hh.gbdev.io (API at https://hh3.gbdev.io), by the gbdev community. The bridge script itself is MIT.",
+  "license": "MIT",
+  "media": { "icon": "media/icon.png", "hero": "media/hero.png", "logo": "media/logo.png", "card": "media/card.png" },
+  "links": [
+    { "type": "website", "url": "https://hh.gbdev.io" },
+    { "type": "website", "url": "https://hh.gbdev.io/disclaimer" }
+  ],
+  "bridge": {
+    "api": 1,
+    "script": "bridge.lua",
+    "delivers": ["data"],
+    "formats": ["gb", "gbc", "gba", "nes"],
+    "id_prefix": "bridged.hh",
+    "hosts": ["hh3.gbdev.io"],
+    "folders": [],
+    "check_hours": 24,
+    "max_item_mb": 64
+  }
+}

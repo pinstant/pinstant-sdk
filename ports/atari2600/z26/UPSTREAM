@@ -1,0 +1,31 @@
+z26 4.07 by John Saeger and contributors, https://www.whimsey.com/z26/
+Source archive: z26_407_src.zip sha256 2764ee92abf95c0a71592f08a14e7e30b913cbb9247d88e7087162dac24d9367
+Licence: GPL-2.0 (COPYING.txt); palette.c includes MAME palette code, BSD-3-Clause.
+Files copied unmodified:
+  c_banks.c
+  c_core.c
+  c_cpu.c
+  c_cpuhand.c
+  c_cpujam.c
+  c_init.c
+  c_pitfall2.c
+  c_riot.c
+  c_starpath.c
+  c_tiasnd.c
+  c_trace.c
+  carts.c
+  cli.c
+  controls.c
+  ct.c
+  globals.c
+  kidvid.c
+  palette.c
+  position.c
+  vcs_slot.c
+  z_defs.c
+  z_tialine.c
+  z_tiatab.c
+  z_tiavars.c
+  z_tiawrite.c
+Not used: 2600core.c (frame loop reproduced in src/z26_core.c), c_soundq.c, z26.c, SDL/OpenGL/GUI files.
+MAME-palette-BSD-3-Clause.txt was extracted from palette.c's comment.

@@ -1,0 +1,183 @@
+{
+  "TEMPLATE_2D": "// {title} - a Pinstant game (2D template). Build: pin build; package: pin package.\n#include <pinstant/pin.h>\n\nint pin_main(int argc, char **argv)\n{\n    (void)argc; (void)argv;\n    struct pin_fb fb;\n    if (pin_fb_init(&fb, 640, 360) < 0) pin_panic(\"no framebuffer\");\n    int x = 300, y = 170;\n    while (!pin_quit_requested()) {\n        pin_input_update();\n        if (pin_key_pressed(PIN_KEY_ESCAPE)) break;\n        if (pin_key_down(PIN_KEY_LEFT))  x -= 3;\n        if (pin_key_down(PIN_KEY_RIGHT)) x += 3;\n        if (pin_key_down(PIN_KEY_UP))    y -= 3;\n        if (pin_key_down(PIN_KEY_DOWN))  y += 3;\n        pin_fb_clear(&fb, PIN_RGB(16, 24, 48));\n        pin_fb_text(&fb, 16, 16, 2, PIN_RGB(255, 255, 255), \"{title}\");\n        pin_fb_rect(&fb, x, y, 32, 32, PIN_RGB(255, 200, 40));\n        pin_fb_present(&fb);\n    }\n    return 0;\n}\n",
+  "TEMPLATE_3D_OPENGL": "// {title} - a Pinstant game (3D template, OpenGL (pgl)). Build: pin build; package: pin package.\n// pgl is the SDK's OpenGL 1.1 subset on the GPU (pin new --template 3d --graphics opengl).\n#include <pinstant/pin.h>\n#include <GL/gl.h>\n#include <pgl/pgl.h>\n\nint pin_main(int argc, char **argv)\n{\n    (void)argc; (void)argv;\n    pgl_init(1280, 720);\n    float a = 0;\n    while (!pin_quit_requested()) {\n        pin_input_update();\n        if (pin_key_pressed(PIN_KEY_ESCAPE)) break;\n        glViewport(0, 0, 1280, 720);\n        glClearColor(0.05f, 0.05f, 0.15f, 1);\n        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);\n        glMatrixMode(GL_PROJECTION); glLoadIdentity();\n        glFrustum(-0.1 * 16 / 9, 0.1 * 16 / 9, -0.1, 0.1, 0.1, 100);\n        glMatrixMode(GL_MODELVIEW); glLoadIdentity();\n        glTranslatef(0, 0, -3);\n        glRotatef(a += 1.0f, 0, 1, 0);\n        glBegin(GL_TRIANGLES);\n        glColor3f(1, 0, 0); glVertex3f(-1, -1, 0);\n        glColor3f(0, 1, 0); glVertex3f(1, -1, 0);\n        glColor3f(0, 0, 1); glVertex3f(0, 1, 0);\n        glEnd();\n        pgl_swap();\n    }\n    pgl_shutdown();\n    return 0;\n}\n",
+  "RUST_TEMPLATE_2D": "// {title} - a Pinstant game in Rust (2D template). Build: pin build; package: pin package.\n#![no_std]\n\nextern crate alloc;\n\nuse pinstant::fb::Framebuffer;\nuse pinstant::input::{self, Key};\nuse pinstant::rgb;\n\nfn game() -> i32 {\n    let mut fb = Framebuffer::new(640, 360).expect(\"no framebuffer\");\n    let (mut x, mut y) = (300, 170);\n    while !input::quit_requested() {\n        input::update();\n        if input::pressed(Key::ESCAPE) { break; }\n        if input::down(Key::LEFT) { x -= 3; }\n        if input::down(Key::RIGHT) { x += 3; }\n        if input::down(Key::UP) { y -= 3; }\n        if input::down(Key::DOWN) { y += 3; }\n        fb.clear(rgb(16, 24, 48));\n        fb.text(16, 16, 2, rgb(255, 255, 255), \"{title}\");\n        fb.rect(x, y, 32, 32, rgb(255, 200, 40));\n        fb.present();\n    }\n    0\n}\n\npinstant::main!(game);\n",
+  "RUST_TEMPLATE_3D_OPENGL": "// {title} - a Pinstant game in Rust (3D template, OpenGL (pgl)). Build: pin build; package: pin package.\n// pgl is the SDK's OpenGL 1.1 subset on the GPU (pin new --template 3d --graphics opengl).\n#![no_std]\n\nextern crate alloc;\n\nuse pinstant::input::{self, Key};\nuse pinstant_gl::{self as pgl, gl::*};\n\nfn game() -> i32 {\n    pgl::init(1280, 720);\n    let mut a = 0.0f32;\n    while !input::quit_requested() {\n        input::update();\n        if input::pressed(Key::ESCAPE) { break; }\n        a += 1.0;\n        unsafe {\n            glViewport(0, 0, 1280, 720);\n            glClearColor(0.05, 0.05, 0.15, 1.0);\n            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);\n            glMatrixMode(GL_PROJECTION); glLoadIdentity();\n            glFrustum(-0.1 * 16.0 / 9.0, 0.1 * 16.0 / 9.0, -0.1, 0.1, 0.1, 100.0);\n            glMatrixMode(GL_MODELVIEW); glLoadIdentity();\n            glTranslatef(0.0, 0.0, -3.0);\n            glRotatef(a, 0.0, 1.0, 0.0);\n            glBegin(GL_TRIANGLES);\n            glColor3f(1.0, 0.0, 0.0); glVertex3f(-1.0, -1.0, 0.0);\n            glColor3f(0.0, 1.0, 0.0); glVertex3f(1.0, -1.0, 0.0);\n            glColor3f(0.0, 0.0, 1.0); glVertex3f(0.0, 1.0, 0.0);\n            glEnd();\n        }\n        pgl::swap();\n    }\n    pgl::shutdown();\n    0\n}\n\npinstant::main!(game);\n",
+  "GRAPHICS": {
+    "opengl": {
+      "ready": true,
+      "label": "OpenGL (pgl)",
+      "libs": [
+        "pgl"
+      ],
+      "rust_deps": [
+        "pinstant-gl"
+      ],
+      "c": "TEMPLATE_3D_OPENGL",
+      "rust": "RUST_TEMPLATE_3D_OPENGL"
+    },
+    "vulkan": {
+      "ready": true,
+      "note": "Vulkan needs an OS with the Vulkan GPU interface (docs/vulkan.md)",
+      "label": "Vulkan",
+      "libs": [
+        "pinvulkan"
+      ],
+      "rust_deps": [],
+      "c": null,
+      "c_template": [
+        "vulkan",
+        "main.c"
+      ],
+      "rust": null
+    }
+  },
+  "DEFAULT_GRAPHICS": "opengl",
+  "DEFAULT_MEDIA": {
+    "icon": "media/icon.png",
+    "hero": "media/hero.png",
+    "logo": "media/logo.png",
+    "card": "media/card.png",
+    "cover": "media/cover.png"
+  },
+  "LIBS": {
+    "c": [
+      [
+        "runtime/libc/*.c",
+        "runtime/libc/*.S"
+      ],
+      [
+        "-O2",
+        "-fno-builtin",
+        "-Wall"
+      ]
+    ],
+    "m": [
+      [
+        "runtime/libm/*.c"
+      ],
+      [
+        "-O2",
+        "-fno-builtin",
+        "-Wall"
+      ]
+    ],
+    "pin": [
+      [
+        "runtime/libpin/*.c",
+        "runtime/libpin/*.S",
+        "runtime/libpin/*.cc"
+      ],
+      [
+        "-O2",
+        "-Wall"
+      ]
+    ],
+    "pinsys": [
+      [
+        "runtime/libpinsys/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-Wno-unused-function",
+        "-I",
+        "runtime/libpinsys",
+        "-DZSTD_NO_INTRINSICS",
+        "-DZSTD_DISABLE_ASM",
+        "-DXXH_NO_XXH3",
+        "-DZSTD_MULTITHREAD=0",
+        "-DDEBUGLEVEL=0"
+      ]
+    ],
+    "pgl": [
+      [
+        "runtime/pgl/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-Wno-unused-function",
+        "-I",
+        "runtime/v3d",
+        "-I",
+        "runtime/pgl"
+      ]
+    ],
+    "pinshell": [
+      [
+        "runtime/libpinshell/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-I",
+        "runtime/libpinshell",
+        "-I",
+        "runtime/libpinsys"
+      ]
+    ],
+    "pinui": [
+      [
+        "runtime/libpinui/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-I",
+        "runtime/libpinui"
+      ]
+    ],
+    "mbedtls": [
+      [
+        "runtime/mbedtls/library/*.c"
+      ],
+      [
+        "-O2",
+        "-w",
+        "-I",
+        "runtime/mbedtls/include",
+        "-I",
+        "runtime/mbedtls/pin",
+        "-DMBEDTLS_CONFIG_FILE=\"mbedtls_config_pin.h\""
+      ]
+    ],
+    "pinhttp": [
+      [
+        "runtime/libpinhttp/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-I",
+        "runtime/libpinhttp",
+        "-I",
+        "runtime/libpinsys",
+        "-I",
+        "runtime/mbedtls/include",
+        "-I",
+        "runtime/mbedtls/pin",
+        "-DMBEDTLS_CONFIG_FILE=\"mbedtls_config_pin.h\""
+      ]
+    ]
+  },
+  "LIB_LINK": {
+    "pinui": [
+      "pinui"
+    ],
+    "pinshell": [
+      "pinshell"
+    ],
+    "pinsys": [
+      "pinsys"
+    ],
+    "pgl": [
+      "pgl"
+    ],
+    "pinhttp": [
+      "pinhttp",
+      "pinsys",
+      "mbedtls"
+    ]
+  }
+}

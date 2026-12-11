@@ -1,0 +1,10 @@
+[package]
+name = "pinstant-sys"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Raw FFI for the Pinstant kernel ABI (pin_abi.h) and the libpin C runtime"
+publish = false
+
+[lib]
+path = "src/lib.rs"

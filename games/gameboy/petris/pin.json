@@ -1,0 +1,65 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.gameboy.petris",
+    "type": "game",
+    "title": "Petris",
+    "version": 1,
+    "version_name": "1.0",
+    "creator": {
+      "id": "bbbbbr",
+      "name": "bbbbbr"
+    },
+    "category": "Puzzle",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Falling pieces with a twist: the pieces are parts of pets, and you score by completing whole cats, dogs and snakes, from head to tail. A colourful puzzle game for the Game Boy Color by bbbbbr, music by Kruemel (GB Studio Community Assets). Licensed CC BY-NC-SA 4.0 (non-commercial; free here) with the source on GitHub. Controls: arrows move, X (A) / Z (B) rotate, Enter (Start) pauses.",
+    "license": "CC-BY-NC-SA-4.0",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/bbbbbr/Petris"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/bbbbbr/Petris"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/bbbbbr/Petris/blob/release_1.1_gbdk2020/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "puzzle",
+      "retro",
+      "non-commercial"
+    ],
+    "requires": {
+      "format": "gbc"
+    },
+    "content": [
+      "content/game.gbc"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.berta",
+    "type": "game",
+    "title": "Berta and Butterflies",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "vandalton",
+      "name": "vandalton"
+    },
+    "category": "Arcade",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Berta the elephant stands in a meadow with her net while butterflies drift in from four corners. Swing the net to the right spot before each one escapes: a quick-reflex catching game in the style of the old LCD handhelds, for one or two players taking turns. On the title screen the left difficulty switch (F4) picks Beginner or Advanced. Atari 2600 homebrew by vandalton (2024), MIT licence. Controls: joystick aims the net; fire starts.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/vandalton/BertaAndButterflies"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/vandalton/BertaAndButterflies"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/vandalton/BertaAndButterflies/blob/main/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "arcade",
+      "retro",
+      "family"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.2048",
+    "type": "game",
+    "title": "2048 2600",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "chesterbr",
+      "name": "Carlos Duarte do Nascimento (Chester)"
+    },
+    "category": "Puzzle",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "The sliding-number puzzle on a real 1977 console: push the whole grid with the joystick, merge equal tiles and build your way up to 2048. In the two-player mode you share one board and take turns, and every merge keeps your turn going. Atari 2600 homebrew by Carlos Duarte do Nascimento (Chester), MIT licence; the 2048 concept is by Gabriele Cirulli. Controls: fire starts a one-player game (player 2's fire, Left Shift, a two-player game), arrows shift the tiles, Tab (Select) switches modes. Keep the TV-type switch on Colour (the B&W position selects PAL).",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/chesterbr/2048-2600"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/chesterbr/2048-2600"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/chesterbr/2048-2600/blob/main/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "puzzle",
+      "retro",
+      "multiplayer"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

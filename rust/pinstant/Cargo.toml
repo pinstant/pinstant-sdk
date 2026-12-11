@@ -1,0 +1,17 @@
+[package]
+name = "pinstant"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Safe Rust API for Pinstant games (no_std + alloc)"
+publish = false
+
+[dependencies]
+pinstant-sys = { path = "../pinstant-sys" }
+
+[features]
+default = ["allocator", "panic-handler"]
+# #[global_allocator] over the SDK heap (libc malloc). Turn off to bring your own.
+allocator = []
+# #[panic_handler]: log the message + location, then exit with code 101.
+panic-handler = []

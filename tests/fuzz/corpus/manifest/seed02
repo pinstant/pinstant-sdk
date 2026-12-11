@@ -1,0 +1,15 @@
+{
+  "id": "org.pinstant.test.bridge.probe",
+  "type": "bridge",
+  "title": "Probe (tests only)",
+  "version": 1,
+  "bridge": {
+    "api": 1,
+    "delivers": ["data"],
+    "formats": ["nes"],
+    "id_prefix": "bridged.probe",
+    "hosts": ["127.0.0.1"],
+    "folders": ["games", "unapproved"],
+    "max_item_mb": 1
+  }
+}

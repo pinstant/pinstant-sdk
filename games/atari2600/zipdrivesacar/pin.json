@@ -1,0 +1,65 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.zipdrivesacar",
+    "type": "game",
+    "title": "Zip Drives a Car",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "kevinmmccormick",
+      "name": "Kevin M. McCormick"
+    },
+    "category": "Arcade",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Work in progress: a playable development build, not a finished game. Zip the tuxedo cat takes the convertible out for a spin: steer around cones, vacuums, geese and manholes, grab snacks and pit stops to keep Zip comfortable, and pick Cruise, Chaos or the gentle Zen Meow mode. Atari 2600 homebrew by Kevin M. McCormick (2026), GPL-2.0-or-later, built from the author's source (commit 3a6e623). Controls: Left/Right steer, fire honks (fire + direction drifts); Tab (Select) picks the mode, Enter (Reset) starts.",
+    "license": "GPL-2.0-or-later",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/kevinmmccormick/zipdrivesacar"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/kevinmmccormick/zipdrivesacar"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/kevinmmccormick/zipdrivesacar/blob/main/COPYRIGHT"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "arcade",
+      "retro",
+      "unfinished"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

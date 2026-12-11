@@ -1,0 +1,24 @@
+[package]
+name = "triangle-rust"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+pinstant = { path = "../../rust/pinstant" }
+pinstant-gl = { path = "../../rust/pinstant-gl" }
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = false
+
+[profile.dev]
+panic = "abort"

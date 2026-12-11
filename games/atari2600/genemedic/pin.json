@@ -1,0 +1,65 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.genemedic",
+    "type": "game",
+    "title": "Gene Medic",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "moorejh28",
+      "name": "Jason H. Moore"
+    },
+    "category": "Educational",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "Play the doctor of the future: fix the mutations in your patient's genes to restore their health before the budget runs out, and use power-ups to find out what the unknown mutations do. A small strategy game about precision medicine, written for the Atari 2600 by Jason H. Moore, MIT licence. Controls: joystick and fire; Reset starts.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/moorejh28/genemedic"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/moorejh28/genemedic"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/moorejh28/genemedic/blob/master/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "educational",
+      "strategy",
+      "retro"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

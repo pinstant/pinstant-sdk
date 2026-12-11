@@ -1,0 +1,1 @@
+function f(s) local v = json.decode(s) return json.encode({a=v, b={1,2,3}}) end

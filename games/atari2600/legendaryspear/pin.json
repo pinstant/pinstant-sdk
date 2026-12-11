@@ -1,0 +1,64 @@
+{
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.atari2600.legendaryspear",
+    "type": "game",
+    "title": "Legendary Spear",
+    "version": 2,
+    "version_name": "1.0",
+    "creator": {
+      "id": "dchristianson",
+      "name": "Dave Christianson"
+    },
+    "category": "Action",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 7
+    },
+    "description": "A lone mounted samurai holds the plain at sunset against wave after wave of enemy cavalry. Ride them down and strike with your spear before they reach you, in a compact 2K action game inspired by the 2600's own arcade classics. Atari 2600 homebrew by Dave Christianson, MIT licence. Controls: joystick rides, fire strikes; Reset starts.",
+    "license": "MIT",
+    "links": [
+      {
+        "type": "source",
+        "url": "https://github.com/DChristianson/legendary-spear"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/DChristianson/legendary-spear"
+      },
+      {
+        "type": "license",
+        "url": "https://github.com/DChristianson/legendary-spear/blob/main/LICENSE"
+      }
+    ],
+    "tags": [
+      "homebrew",
+      "action",
+      "retro"
+    ],
+    "requires": {
+      "format": "atari2600"
+    },
+    "content": [
+      "content/game.a26"
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "data": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
+    "licenses": [
+      "LICENSE-game.txt"
+    ]
+  }
+}

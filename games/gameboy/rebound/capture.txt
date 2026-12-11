@@ -1,0 +1,33 @@
+raw 18800 title
+shot 18800 shot0
+key 21000 28 1
+key 21120 28 0
+key 23000 1b 1
+key 23120 1b 0
+key 24000 4f 1
+shot 25000 shot1
+raw 25000 play1
+key 26000 4f 0
+shot 26200 shot2
+raw 26200 play2
+key 27000 50 1
+shot 27500 shot3
+raw 27500 play3
+key 29000 50 0
+key 30000 52 1
+key 30800 52 0
+key 31000 51 1
+key 31800 51 0
+key 32000 1d 1
+key 32120 1d 0
+key 33000 28 1
+key 33120 28 0
+key 35000 28 1
+key 35120 28 0
+key 36000 4f 1
+shot 36200 shot4
+raw 36200 play4
+key 37500 4f 0
+shot 38800 shot5
+raw 38800 play5
+end 40000

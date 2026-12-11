@@ -1,0 +1,5 @@
+SameBoy 1.0.5 core (Core/ only), unmodified.
+Source: https://github.com/LIJI32/SameBoy/archive/refs/tags/v1.0.5.tar.gz
+sha256 fb61a80c829a340069c05435c05fdc861a3ef42f2d51c6f1316af55928189f60
+Not included (not built): cheats.c, cheat_search.c, debugger.c, rewind.c,
+symbol_hash.c, sm83_disassembler.c (disabled with GB_DISABLE_* defines).

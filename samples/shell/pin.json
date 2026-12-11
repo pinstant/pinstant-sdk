@@ -1,0 +1,53 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.shell",
+    "title": "Shell Sample",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "category": "System",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK sample: the smallest useful shell. Lists installed apps, launches them, resumes or quits a suspended game, installs the inbox.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "type": "shell",
+    "permissions": [
+      "storage.all",
+      "apps.manage"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [
+      "pinsys"
+    ],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-unused-parameter"
+    ],
+    "stack_size": 262144,
+    "data": []
+  }
+}
