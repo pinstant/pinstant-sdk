@@ -1,4 +1,4 @@
-// GL/gl.h - "pgl": the small OpenGL 1.1 subset GLQuake needs, on V3D 4.2.
+// GL/gl.h - "pgl": immediate and programmable OpenGL subsets, on V3D 4.2.
 // SPDX-License-Identifier: MIT. Constant values are the standard OpenGL ones.
 #ifndef PGL_GL_H
 #define PGL_GL_H
@@ -235,6 +235,8 @@ void glTexEnvi(GLenum target, GLenum pname, GLint param);
 void glFogf(GLenum pname, GLfloat param);
 void glFogi(GLenum pname, GLint param);
 void glFogfv(GLenum pname, const GLfloat *params);
+
+#include <GL/pgl_native.h>
 
 #ifdef __cplusplus
 }

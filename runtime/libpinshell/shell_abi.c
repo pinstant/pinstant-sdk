@@ -9,6 +9,7 @@
 #include <string.h>
 #include <stdarg.h>
 #include <pinstant/pin.h>
+#include <pinstant/pin_shell.h>
 #include "pinshell_int.h"
 #include "pinsys_int.h"                 // pinsys_write_file (atomic)
 
@@ -31,6 +32,7 @@ int psa_card_info(psa_card_t *o)
     o->format = ci.format;
     o->progress = ci.progress;
     o->generation = ci.generation;
+    o->apps_revision = ci.apps_revision;
     o->size_bytes = ci.size_bytes;
     o->free_bytes = ci.free_bytes;
     memcpy(o->label, ci.label, sizeof o->label);
@@ -60,6 +62,7 @@ int psa_app_scan(psa_app_t *out, int max, int first)
             a->id[64] = 0;
             a->shell = e[i].type == PIN_APP_SHELL;
             a->playable = e[i].playable;
+            a->duo = e[i].duo;
             a->version = (int)e[i].version;
             a->sdk_api = (int)e[i].sdk_api;
         }
@@ -69,7 +72,10 @@ int psa_app_scan(psa_app_t *out, int max, int first)
     return n;
 }
 
-int psa_app_launch(const char *id) { return A->app_launch(id, "", PIN_LAUNCH_F_NONE); }
+int psa_app_launch(const char *id, int mode)
+{
+    return A->app_launch(id, "", mode ? PIN_LAUNCH_F_DUO | (mode == 2 ? PIN_LAUNCH_F_DUO_ALT : 0) : PIN_LAUNCH_F_NONE);
+}
 int psa_app_suspended(char id[65]) { return A->app_suspended(id); }
 int psa_app_resume(void) { return A->app_resume(); }
 int psa_app_quit_suspended(uint32_t grace_ms) { return A->app_quit_suspended(grace_ms); }
@@ -86,6 +92,7 @@ int psa_net(char ip[16])
 }
 
 uint64_t psa_now_ms(void) { return A->time_us() / 1000; }
+uint64_t psa_now_us(void) { return A->time_us(); }
 void psa_yield(void) { A->sys_yield(); }           // a pause point: the kernel moves packets only there
 int64_t psa_utc_s(void) { int64_t us = 0; A->time_utc(&us); return us / 1000000; }
 
@@ -114,48 +121,171 @@ static uint32_t root_of(int r)
     return r == PSA_ROOT_APPS ? PIN_ROOT_APPS : r == PSA_ROOT_SYSTEM ? PIN_ROOT_SYSTEM : r == PSA_ROOT_GAME ? PIN_ROOT_GAME : PIN_ROOT_CARD;
 }
 
+// On one of the shell's workers the ordinary ABI is off limits: files go
+// through worker requests (WRQ1, pin_req.h) instead, when the kernel has them
+// (shell_work.c only runs file jobs on a worker then).
+#include <pinstant/pin_req.h>
+static int64_t f_stat(uint32_t rt, const char *path, struct pin_stat *st)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    return rq ? pin_req_stat(rq, rt, path, st) : A->fs_stat(rt, path, st);
+}
+static int f_open(uint32_t rt, const char *path, uint32_t flags)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    return rq ? pin_req_open(rq, rt, path, flags) : A->fs_open(rt, path, flags);
+}
+static int64_t f_read(int fd, void *b, uint64_t n)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    if (!rq) return A->fs_read(fd, b, n);
+    return pin_req_read(rq, fd, b, n > PIN_REQ_MAX_DATA ? PIN_REQ_MAX_DATA : n);
+}
+static void f_close(int fd)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    if (rq) pin_req_close(rq, fd); else A->fs_close(fd);
+}
+static int f_readdir(int fd, struct pin_dirent *e)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    return rq ? pin_req_readdir(rq, fd, e) : A->fs_readdir(fd, e);
+}
+
+int psa_root_of_pin(uint32_t r) { return r == PIN_ROOT_CARD ? PSA_ROOT_CARD : r == PIN_ROOT_APPS ? PSA_ROOT_APPS : -1; }
+// libpinsys reads through here while a rescan's prefetch is in place.
+static void *pinsys_hook(uint32_t pin_root, const char *path, size_t *len, int *hit)
+{
+    int r = psa_root_of_pin(pin_root);
+    *hit = 0;
+    return r < 0 || ps_on_worker() ? 0 : ps_prefetch_get(r, path, len, hit);
+}
+void psa_hook_pinsys_reads(void) { pinsys_read_hook = pinsys_hook; }
+
 void *psa_read(int root, const char *path, size_t *len)
 {
+    if (!ps_on_worker()) {
+        int hit = 0;
+        void *c = ps_prefetch_get(root, path, len, &hit);
+        if (hit) return c;
+    }
     struct pin_stat st;
     uint32_t rt = root_of(root);
-    if (A->fs_stat(rt, path, &st) < 0 || st.type != PIN_FT_FILE || st.size > (256u << 20)) return 0;
+    if (f_stat(rt, path, &st) < 0 || st.type != PIN_FT_FILE || st.size > (256u << 20)) return 0;
     uint8_t *b = malloc((size_t)st.size + 1);
     if (!b) return 0;
-    int fd = A->fs_open(rt, path, PIN_O_READ);
+    int fd = f_open(rt, path, PIN_O_READ);
     if (fd < 0) { free(b); return 0; }
     size_t got = 0;
     while (got < st.size) {
-        int64_t k = A->fs_read(fd, b + got, st.size - got);
+        int64_t k = f_read(fd, b + got, st.size - got);
         if (k <= 0) break;
         got += (size_t)k;
     }
-    A->fs_close(fd);
+    f_close(fd);
     if (got != st.size) { free(b); return 0; }
     b[got] = 0;
     if (len) *len = got;
     return b;
 }
 
+int pin_shell_suspend_list(struct pin_suspend_entry *out, int max)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    if (!rq || max < 0 || (max && !out)) return PIN_E_NOSYS;
+    if (max > 48) max = 48;
+    struct pin_req r = pin_req_make(PIN_REQ_SUSPEND_LIST, 0, 0, 0);
+    r.len = (uint64_t)max * sizeof *out;
+    int64_t n = pin_req_call(rq, &r, out, r.len);
+    return n == PIN_E_INVAL ? PIN_E_NOSYS : (int)n;    // (an older kernel: no such op)
+}
+
+int psa_read_head(int root, const char *path, void *buf, size_t n)
+{
+    struct pin_stat st;
+    uint32_t rt = root_of(root);
+    if (f_stat(rt, path, &st) < 0 || st.type != PIN_FT_FILE || st.size < n) return -1;
+    int fd = f_open(rt, path, PIN_O_READ);
+    if (fd < 0) return -1;
+    size_t got = 0;
+    while (got < n) {
+        int64_t k = f_read(fd, (uint8_t *)buf + got, n - got);
+        if (k <= 0) break;
+        got += (size_t)k;
+    }
+    f_close(fd);
+    return got == n ? 0 : -1;
+}
+
 int psa_list(int root, const char *dir, void (*fn)(const char *, int, uint64_t, void *), void *ctx)
 {
-    int fd = A->fs_open(root_of(root), dir, PIN_O_READ | PIN_O_DIRECTORY);
+    int fd = f_open(root_of(root), dir, PIN_O_READ | PIN_O_DIRECTORY);
     if (fd < 0) return fd;
     struct pin_dirent e;
     int n = 0;
-    while (A->fs_readdir(fd, &e) == 1) {
+    while (f_readdir(fd, &e) == 1) {
         e.name[sizeof e.name - 1] = 0;
         if (!strcmp(e.name, ".") || !strcmp(e.name, "..")) continue;
         fn(e.name, e.type == PIN_FT_DIR, e.size, ctx);
         n++;
     }
-    A->fs_close(fd);
+    f_close(fd);
     return n;
 }
 
 int psa_exists(int root, const char *path)
 {
     struct pin_stat st;
-    return A->fs_stat(root_of(root), path, &st) >= 0;
+    return f_stat(root_of(root), path, &st) >= 0;
+}
+
+// pin_shell.h: the same, for the shell's caller (any PIN_ROOT_*), from the
+// main context or a job on a worker.
+void *pin_shell_file_read(uint32_t pin_root, const char *path, size_t *len)
+{
+    struct pin_stat st;
+    if (f_stat(pin_root, path, &st) < 0 || st.type != PIN_FT_FILE || st.size > (256u << 20)) return 0;
+    uint8_t *b = malloc((size_t)st.size + 1);
+    if (!b) return 0;
+    int fd = f_open(pin_root, path, PIN_O_READ);
+    if (fd < 0) { free(b); return 0; }
+    size_t got = 0;
+    while (got < st.size) {
+        int64_t k = f_read(fd, b + got, st.size - got);
+        if (k <= 0) break;
+        got += (size_t)k;
+    }
+    f_close(fd);
+    if (got != st.size) { free(b); return 0; }
+    b[got] = 0;
+    if (len) *len = got;
+    return b;
+}
+// Not atomic (no rename through worker requests): for caches that carry
+// their own check.
+int pin_shell_file_write(uint32_t pin_root, const char *path, const void *data, size_t len)
+{
+    const struct pin_req_api *rq = ps_worker_req();
+    int fd = f_open(pin_root, path, PIN_O_WRITE | PIN_O_CREATE | PIN_O_TRUNC);
+    if (fd < 0) return fd;
+    size_t put = 0;
+    while (put < len) {
+        size_t n = len - put;
+        if (rq && n > PIN_REQ_MAX_DATA) n = PIN_REQ_MAX_DATA;
+        int64_t k = rq ? pin_req_write(rq, fd, (const char *)data + put, n) : A->fs_write(fd, (const char *)data + put, n);
+        if (k <= 0) break;
+        put += (size_t)k;
+    }
+    f_close(fd);
+    return put == len ? 0 : PSA_E_INVAL;
+}
+int pin_shell_file_mtime(uint32_t pin_root, const char *path, int64_t *mtime_us)
+{
+    struct pin_stat st;
+    int64_t r = f_stat(pin_root, path, &st);
+    if (r < 0) return (int)r;
+    if (mtime_us) *mtime_us = (int64_t)st.mtime_us;
+    return 0;
 }
 
 int psa_write(int root, const char *path, const void *data, size_t len)

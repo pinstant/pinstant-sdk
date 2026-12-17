@@ -28,6 +28,10 @@ FOLDER = ["................", ".yyyyyy.........", ".yooooyyyyyyyy..", ".yooooooo
           ".yffffffffffffy.", ".yffffffffffffy.", ".yffffffffffffy.", ".yyyyyyyyyyyyyy.", "................"]
 CODE = ["..............", "..bb......bb..", ".bb........bb.", "bb...tttt...bb", "b............b", "bb..tttttt..bb", ".bb........bb.",
         "..bb......bb..", "..............", "..............", "..............", ".............."]
+BOX = ["..............", "..............", ".tttttttttttt.", "tllllllllllllt", ".tttttttttttt.", ".bbbbbbbbbbbb.", ".bffffffffffb.",
+       ".bffffffffffb.", ".bffffffffffb.", ".bffffffffffb.", ".bbbbbbbbbbbb.", ".............."]
+BLOCKS = ["..............", ".oooo.........", "oooooooooo....", "oooooooooo....", "..............", ".pppp.........", "pppppppppppp..",
+          "pppppppppppp..", "..............", ".gggg.........", "gggggggg......", "gggggggg......"]
 def pix(im, rows, x0, y0, s, pal, shadow=True):
     d = ImageDraw.Draw(im, "RGBA")
     for pas in ((1, 0) if shadow else (0,)):
@@ -42,6 +46,8 @@ THEMES = {
     pics=[(MUG, {"w": (245, 240, 230), "c": (196, 122, 60), "s": (255, 255, 255, 150)}), (CART, {"k": (40, 44, 60), "g": (150, 156, 176), "l": (92, 110, 84), "d": (176, 204, 120)})]),
  "pico8-github": dict(a=(29, 43, 83), b=(126, 37, 83), title="PICO-8 carts on GitHub", tag="Store Bridge",
     pics=[(CODE, {"b": (41, 173, 255), "t": (255, 236, 39)}), (CART, {"k": (0, 0, 0), "g": (194, 195, 199), "l": (255, 0, 77), "d": (255, 163, 0)})]),
+ "scratchbox": dict(a=(40, 30, 92), b=(214, 120, 34), title="ScratchBox", tag="Store Bridge",
+    pics=[(BLOCKS, {"o": (255, 171, 25), "p": (153, 102, 255), "g": (89, 192, 89)}), (BOX, {"t": (150, 98, 52), "l": (196, 140, 80), "b": (120, 76, 40), "f": (176, 120, 64)})]),
  "folder": dict(a=(18, 44, 52), b=(30, 88, 96), title="Game files folder", tag="Store Bridge",
     pics=[(FOLDER, {"y": (214, 158, 46), "o": (244, 196, 88), "f": (250, 214, 120)}), (CART, {"k": (40, 44, 60), "g": (150, 156, 176), "l": (92, 110, 84), "d": (176, 204, 120)})]),
 }

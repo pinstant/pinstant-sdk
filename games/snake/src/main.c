@@ -22,6 +22,11 @@
 #include <pinstant/pin.h>
 #include "gfx.h"
 #include "snd.h"
+#ifdef PIN_PROFILE_R40
+#define PLAY_PROMPT "Press A to play"
+#else
+#define PLAY_PROMPT "Press Enter to play"
+#endif
 
 /* Gamepad codes from the pads ABI (pin_abi.h v1.7). Defined here too so the
  * game builds against older headers; without pads these events never come. */
@@ -56,39 +61,11 @@
 #define C_TAIL     HEX(0x1d6b55)
 
 /* ---------------------------------------------------------------- board */
-#define GW 30
-#define GH 16
-#define CELL 48
-#define BX ((SCREEN_W - GW * CELL) / 2)     /* 240 */
-#define BY 178
-#define MAXLEN (GW * GH)
-
-enum { DIR_UP, DIR_RIGHT, DIR_DOWN, DIR_LEFT };
-static const int DX[4] = { 0, 1, 0, -1 }, DY[4] = { -1, 0, 1, 0 };
-
-enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_DYING, ST_OVER };
-
-struct cell { int8_t x, y; };
-
-static struct {
-    struct cell body[MAXLEN];
-    int len;
-    struct cell prev_tail;     /* where the tail was before the last step */
-    int dir;
-    int queue[3], nqueue;      /* buffered turns */
-    float step, step_t;        /* seconds per step, time into this step */
-    struct cell food;
-    struct cell bonus;
-    float bonus_t;             /* > 0 while the bonus is on the board */
-    int eaten;
-    int score;
-    int alive;
-} G;
+#include "board_state.h"
 
 static int state = ST_TITLE, pause_sel;
 static float state_t, anim_t, shake, flash;
 static int new_best;
-static int demo;               /* the snake on the title screen plays itself */
 
 /* ---------------------------------------------------------------- save */
 #define SAVE_FILE "snake.sav"
@@ -112,8 +89,6 @@ static void save_store(void)
 }
 
 /* ---------------------------------------------------------------- rng */
-static uint32_t rng = 0x9e3779b9u;
-static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 static float frnd(void) { return (rnd() & 0xFFFFFF) / (float)0x1000000; }
 
 /* ---------------------------------------------------------------- effects */
@@ -143,167 +118,7 @@ static void popup(float x, float y, rgba_t c, const char *s)
         }
 }
 
-/* ---------------------------------------------------------------- rules */
-static int on_snake(int x, int y, int skip_tail)
-{
-    for (int i = 0; i < G.len - (skip_tail ? 1 : 0); i++)
-        if (G.body[i].x == x && G.body[i].y == y) return 1;
-    return 0;
-}
-
-static struct cell free_cell(void)
-{
-    struct cell c;
-    for (int tries = 0; tries < 4096; tries++) {
-        c.x = (int8_t)(rnd() % GW);
-        c.y = (int8_t)(rnd() % GH);
-        if (!on_snake(c.x, c.y, 0) && !(c.x == G.food.x && c.y == G.food.y) &&
-            !(G.bonus_t > 0 && c.x == G.bonus.x && c.y == G.bonus.y))
-            return c;
-    }
-    c.x = c.y = -1;
-    return c;
-}
-
-static void new_game(int is_demo)
-{
-    memset(&G, 0, sizeof G);
-    G.len = 4;
-    G.dir = DIR_RIGHT;
-    for (int i = 0; i < G.len; i++) G.body[i] = (struct cell){ (int8_t)(8 - i), GH / 2 };
-    G.prev_tail = (struct cell){ (int8_t)(8 - G.len), GH / 2 };
-    G.step = 0.125f;
-    G.alive = 1;
-    G.food.x = -1;
-    G.food = free_cell();
-    demo = is_demo;
-    memset(parts, 0, sizeof parts);
-    memset(pops, 0, sizeof pops);
-}
-
-static float cx(float gx) { return BX + (gx + 0.5f) * CELL; }
-static float cy(float gy) { return BY + (gy + 0.5f) * CELL; }
-
-static void turn(int d)
-{
-    int last = G.nqueue ? G.queue[G.nqueue - 1] : G.dir;
-    if (d == last || d == (last + 2) % 4 || G.nqueue >= 3) return;
-    G.queue[G.nqueue++] = d;
-    if (!demo) snd_play(SND_TURN);
-}
-
-/* Demo / autopilot: breadth-first search to the food through free cells,
- * else the move that keeps the most room. Good enough to look alive. */
-static int flood(int sx, int sy, uint8_t *seen)
-{
-    static struct cell q[MAXLEN];
-    int h = 0, t = 0, n = 0;
-    q[t++] = (struct cell){ (int8_t)sx, (int8_t)sy };
-    seen[sy * GW + sx] = 1;
-    while (h < t) {
-        struct cell c = q[h++];
-        n++;
-        for (int d = 0; d < 4; d++) {
-            int x = c.x + DX[d], y = c.y + DY[d];
-            if (x < 0 || y < 0 || x >= GW || y >= GH || seen[y * GW + x]) continue;
-            seen[y * GW + x] = 1;
-            q[t++] = (struct cell){ (int8_t)x, (int8_t)y };
-        }
-    }
-    return n;
-}
-
-static int autopilot(void)
-{
-    uint8_t blocked[GW * GH];
-    memset(blocked, 0, sizeof blocked);
-    for (int i = 0; i < G.len - 1; i++) blocked[G.body[i].y * GW + G.body[i].x] = 1;
-    /* BFS from the food back towards the head */
-    static int16_t dist[GW * GH];
-    static struct cell q[MAXLEN];
-    for (int i = 0; i < GW * GH; i++) dist[i] = -1;
-    struct cell tgt = G.bonus_t > 1.5f ? G.bonus : G.food;
-    int h = 0, t = 0;
-    q[t++] = tgt;
-    dist[tgt.y * GW + tgt.x] = 0;
-    while (h < t) {
-        struct cell c = q[h++];
-        for (int d = 0; d < 4; d++) {
-            int x = c.x + DX[d], y = c.y + DY[d];
-            if (x < 0 || y < 0 || x >= GW || y >= GH || dist[y * GW + x] >= 0 || blocked[y * GW + x]) continue;
-            dist[y * GW + x] = dist[c.y * GW + c.x] + 1;
-            q[t++] = (struct cell){ (int8_t)x, (int8_t)y };
-        }
-    }
-    int best = -1, best_score = -1000000;
-    for (int d = 0; d < 4; d++) {
-        if (d == (G.dir + 2) % 4) continue;
-        int x = G.body[0].x + DX[d], y = G.body[0].y + DY[d];
-        if (x < 0 || y < 0 || x >= GW || y >= GH || blocked[y * GW + x]) continue;
-        uint8_t seen[GW * GH];
-        memcpy(seen, blocked, sizeof seen);
-        int room = flood(x, y, seen);
-        int s = room * 4;
-        if (room >= G.len + 2 && dist[y * GW + x] >= 0) s += 100000 - dist[y * GW + x] * 8;
-        if (d == G.dir) s += 2;
-        if (s > best_score) { best_score = s; best = d; }
-    }
-    return best < 0 ? G.dir : best;
-}
-
-static void step(void)
-{
-    if (demo
-#ifdef SNAKE_AUTOPILOT
-        || 1
-#endif
-        ) {
-        G.nqueue = 0;
-        G.queue[G.nqueue++] = autopilot();
-    }
-    if (G.nqueue) {
-        G.dir = G.queue[0];
-        memmove(G.queue, G.queue + 1, sizeof(int) * 2);
-        G.nqueue--;
-    }
-    int nx = G.body[0].x + DX[G.dir], ny = G.body[0].y + DY[G.dir];
-    int eat = nx == G.food.x && ny == G.food.y;
-    int eat_bonus = G.bonus_t > 0 && nx == G.bonus.x && ny == G.bonus.y;
-    if (nx < 0 || ny < 0 || nx >= GW || ny >= GH || on_snake(nx, ny, !(eat || eat_bonus))) {
-        G.alive = 0;
-        return;
-    }
-    G.prev_tail = G.body[G.len - 1];
-    int grow = eat || eat_bonus;
-    if (grow && G.len < MAXLEN) G.len++;
-    memmove(G.body + 1, G.body, sizeof(struct cell) * (size_t)(G.len - 1));
-    G.body[0] = (struct cell){ (int8_t)nx, (int8_t)ny };
-    if (grow) G.prev_tail = G.body[G.len - 1];
-    if (eat) {
-        G.eaten++;
-        G.score += 10;
-        burst(cx(nx), cy(ny), C_RASP_L, 22, 420);
-        if (!demo) popup(cx(nx), cy(ny) - 30, C_WHITE, "+10");
-        if (!demo) snd_play(SND_EAT);
-        G.food = free_cell();
-        if (G.eaten % 5 == 0 && G.bonus_t <= 0) {
-            G.bonus = free_cell();
-            G.bonus_t = 7.0f;
-        }
-        G.step = 0.125f - 0.0018f * (float)G.eaten;
-        if (G.step < 0.062f) G.step = 0.062f;
-    }
-    if (eat_bonus) {
-        int pts = 20 + (int)(G.bonus_t * 10);
-        char s[12];
-        snprintf(s, sizeof s, "+%d", pts);
-        G.score += pts;
-        G.bonus_t = 0;
-        burst(cx(nx), cy(ny), C_GOLD, 36, 560);
-        if (!demo) popup(cx(nx), cy(ny) - 30, C_GOLD, s);
-        if (!demo) snd_play(SND_BONUS);
-    }
-}
+#include "rules.h"
 
 static void game_over(void)
 {
@@ -603,10 +418,17 @@ static void draw_hud(void)
     char s[32];
     /* footer hints */
     float fy = SCREEN_H - SAFE_Y - 14;
+#ifdef PIN_PROFILE_R40
+    const char *hint = state == ST_PLAY ? "D-pad|move|Start|pause"
+                     : state == ST_PAUSE ? "Up / Down|choose|A|select|Start|resume"
+                     : state == ST_OVER ? "A|play again|Start|title"
+                     : "A|play|D-pad|move|Start|pause";
+#else
     const char *hint = state == ST_PLAY ? "Arrows / WASD|move|Esc|pause"
                      : state == ST_PAUSE ? "Up / Down|choose|Enter|select|Esc|resume"
                      : state == ST_OVER ? "Enter|play again|Esc|title"
                      : "Enter|play|Arrows / WASD|move|Esc|pause";
+#endif
     hints(SCREEN_W / 2, fy, hint);
     if (state == ST_TITLE) return;     /* the title card shows the name and best */
     /* left: wordmark */
@@ -664,7 +486,7 @@ static void draw_overlay(void)
         float bw = 360;
         gfx_rrect(SCREEN_W / 2 - bw / 2 - 3, y + 87, bw + 6, 78, 24, col_alpha(C_RASP_L, a * p));
         gfx_vgrad(SCREEN_W / 2 - bw / 2, y + 90, bw, 72, col_alpha(C_RASP, a), col_alpha(C_RASP_D, a));
-        gfx_text(FONT_UI, SCREEN_W / 2, y + 138, 30, col_alpha(C_WHITE, a), ALIGN_CENTER, "Press Enter to play");
+        gfx_text(FONT_UI, SCREEN_W / 2, y + 138, 30, col_alpha(C_WHITE, a), ALIGN_CENTER, PLAY_PROMPT);
         if (save.best > 0) {
             snprintf(s, sizeof s, "Best  %d", save.best);
             gfx_text(FONT_UI, SCREEN_W / 2, y + 222, 26, col_alpha(C_MIST, a), ALIGN_CENTER, s);

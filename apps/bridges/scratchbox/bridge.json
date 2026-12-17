@@ -1,0 +1,27 @@
+{
+  "id": "org.pinstant.bridge.scratchbox",
+  "type": "bridge",
+  "title": "ScratchBox",
+  "version": 1,
+  "version_name": "1.0.0",
+  "creator": { "id": "pinstant", "name": "Pinstant" },
+  "description": "Scratch projects from ScratchBox (https://scratchbox.dev), the project site for Scratch Everywhere!. The projects are not part of this store and are not made or checked by Pinstant: they are other people's work, hosted by ScratchBox, a third-party site. They need the Scratch engine (org.pinstant.engine.scratch).\n\nWhat it shows: ScratchBox's public projects, trending, newest and most liked. Projects tagged as needing a pointer are marked, listed on their own under \"Pointer games\" and left out of \"Without a pointer\"; play them with a mouse or an air mouse, or turn on \"Right stick moves the mouse\" in the Scratch engine's settings. Each item shows its author and a link to its ScratchBox page. ScratchBox projects have no licence of their own: their authors keep the rights and share them on ScratchBox for people to play and download (see https://scratchbox.dev/terms).\n\nWhat it contacts and downloads: your console talks to scratchbox.dev only. It reads the catalogue (titles, descriptions, tags and artwork) and, when you install an item, downloads that one project file straight from ScratchBox. Nothing about what you browse or install through this bridge is sent to the Pinstant store.\n\nScratch is a project of the Scratch Foundation; this bridge is not connected with the Scratch Foundation, MIT or ScratchBox. The bridge script itself is MIT.",
+  "license": "MIT",
+  "media": { "icon": "media/icon.png", "hero": "media/hero.png", "logo": "media/logo.png", "card": "media/card.png" },
+  "links": [
+    { "type": "website", "url": "https://scratchbox.dev", "label": "ScratchBox" },
+    { "type": "license", "url": "https://scratchbox.dev/terms", "label": "ScratchBox terms" },
+    { "type": "source", "url": "https://github.com/ScratchBox-SE/ScratchBox", "label": "ScratchBox source" }
+  ],
+  "bridge": {
+    "api": 1,
+    "script": "bridge.lua",
+    "delivers": ["data"],
+    "formats": ["scratch3"],
+    "id_prefix": "bridged.sbox",
+    "hosts": ["scratchbox.dev"],
+    "folders": [],
+    "check_hours": 24,
+    "max_item_mb": 128
+  }
+}

@@ -32,6 +32,7 @@ SDK = os.path.dirname(os.path.dirname(HERE))
 
 FORMAT_ID = 'shadertoy'          # requires.format of a shader package
 FORMAT_API = 1
+FORMAT_API_AUDIO = 2             # engine v4: the "audio" asset (Shadertoy's music / mic input)
 PSHD_MAGIC = 0x44485350          # "PSHD"
 PSHD_VERSION = 1
 
@@ -54,7 +55,15 @@ ASSETS = {                        # name: (id, dimension)
     'noise3d-grey-32': (8, DIM_3D),
     'cubemap-sky': (9, DIM_CUBE),
     'keyboard': (10, DIM_2D),     # 256x3, all zero: no keys are ever down
+    'audio': (11, DIM_2D),        # engine v4 (format_api 2): 512x2, row 0 spectrum, row 1 waveform:
+                                  # what the console plays (Shadertoy's music, musicstream and mic inputs)
 }
+AUDIO_INPUTS = ('music', 'musicstream', 'mic')   # Shadertoy input types that become the "audio" asset
+
+
+def uses_audio(sh):
+    return any(i.get('asset') == 'audio' for p in sh.get('passes', []) if isinstance(p, dict)
+               for i in p.get('inputs', []) if isinstance(i, dict))
 UPSCALE = {'linear': 0, 'nearest': 1}
 MOUSE_MODES = {'none': 0, 'fixed': 1, 'orbit': 2}
 PASS_FLAG_LOAD, PASS_FLAG_MIPS = 1, 2
@@ -76,6 +85,25 @@ LICENCES = {
     'CC-BY-NC-SA-3.0': 'CC BY-NC-SA 3.0', 'CC-BY-NC-SA-4.0': 'CC BY-NC-SA 4.0',
 }
 CLASSES = ('A', 'A-', 'B', 'C', 'X', 'own')
+# Where the shipped licence comes from (user policy 2026-12-12). "source": the shader's own text
+# states it. "page-default": nothing in the source, and the page shows Shadertoy's default licence
+# (CC BY-NC-SA), which applies to every shader that states none. "page-only": only the page label
+# says it and it is not the default (e.g. "MIT" on the page, nothing in the source): that one
+# needs the author's confirmation before --release. "own": your own work.
+BASES = ('source', 'page-default', 'page-only', 'own')
+SHADERTOY_DEFAULT = ('CC-BY-NC-SA-3.0', 'CC-BY-NC-SA-4.0')
+
+
+def release_needs_author(lic):
+    """Does --release need license.author_confirmation? (user policy 2026-12-12)"""
+    basis = lic.get('basis')
+    if basis in ('source', 'own'):
+        return False
+    if basis == 'page-default':
+        return lic.get('spdx') not in SHADERTOY_DEFAULT
+    if basis == 'page-only':
+        return True
+    return lic.get('class') in ('B', 'C', 'X')      # no basis recorded: the evidence-class rule
 STATUSES = ('confirmed', 'needs-author-confirmation', 'incomplete')
 
 WRAP_HEAD = '''#version {glsl}
@@ -233,6 +261,11 @@ def validate(sh, d, release=False):
             E.append(f'license.spdx "{spdx}" is not accepted for shaders (accepted: {", ".join(LICENCES)})')
         if cls not in CLASSES:
             E.append(f'license.class must be one of {", ".join(CLASSES)} (SHORTLIST.md section 1)')
+        if 'basis' in lic and lic['basis'] not in BASES:
+            E.append(f'license.basis must be one of {", ".join(BASES)}')
+        if lic.get('basis') == 'page-default' and lic.get('spdx') not in SHADERTOY_DEFAULT:
+            E.append('license.basis "page-default" is only for Shadertoy\'s default licence (CC-BY-NC-SA-3.0/4.0): '
+                     'any other licence shown on the page only is "page-only"')
         if lic.get('status') not in STATUSES:
             E.append(f'license.status must be one of {", ".join(STATUSES)}')
         for k in ('source_header', 'page_label'):
@@ -262,8 +295,9 @@ def validate(sh, d, release=False):
     if release and lic:
         if lic.get('status') != 'confirmed':
             E.append(f'--release: license.status is "{lic.get("status")}": {lic.get("notes", "see ATTRIBUTION.md")}')
-        if cls in ('B', 'C', 'X') and not lic.get('author_confirmation'):
-            E.append(f'--release: licence class {cls} needs the author\'s confirmation recorded in '
+        if release_needs_author(lic) and not lic.get('author_confirmation'):
+            why = (f'licence basis "{lic["basis"]}"' if lic.get('basis') else f'licence class {cls} (no license.basis recorded)')
+            E.append(f'--release: {why} needs the author\'s confirmation recorded in '
                      'license.author_confirmation (who, when, where)')
 
     # ---- settings ----
@@ -281,6 +315,9 @@ def validate(sh, d, release=False):
     for k, lo, hi in (('wrap_s', 0, 86400), ('max_delta_s', 0.001, 1), ('scale', 0.01, 100)):
         if k in t and not (isinstance(t[k], (int, float)) and lo <= t[k] <= hi):
             E.append(f'time.{k} must be a number in {lo}..{hi}')
+    tf = sh.get('render', {}).get('target_fps', 0) if isinstance(sh.get('render'), dict) else 0
+    if tf not in (0, 20, 30, 60):
+        E.append('render.target_fps must be 30 (prefer resolution), 60 or 20; leave it out for the engine\'s choice')
     mo = sh.get('mouse', {})
     if mo.get('mode', 'none') not in MOUSE_MODES:
         E.append('mouse.mode must be "none", "fixed" or "orbit"')
@@ -315,6 +352,10 @@ def validate(sh, d, release=False):
             E.append(f'pass "{n}": a buffer needs "slot": "A".."D"')
         if ty in ('buffer', 'cubemap', 'volume') and p.get('format', 'rgba16f') not in TARGET_FORMATS:
             E.append(f'pass "{n}": format must be rgba16f or rgba32f')
+        if ty == 'buffer' and 'size' in p:
+            s = p['size']
+            if not isinstance(s, list) or len(s) != 2 or not all(type(x) is int and 1 <= x <= 2048 for x in s):
+                E.append(f'pass "{n}": buffer "size" must be [width, height], each 1..2048')
         if ty == 'cubemap':
             s = p.get('size', 256)
             if s not in (64, 128, 256, 512, 1024):
@@ -513,7 +554,9 @@ def build_bundle(sh, d, optimize=False, keep=None):
             spv, st = compile_pass(sh, d, p, tmp, optimize)
             flags = (PASS_FLAG_LOAD if st['discard'] else 0) | (PASS_FLAG_MIPS if p['name'] in mip_targets else 0)
             size = [0, 0, 0]
-            if p['type'] == 'cubemap':
+            if p['type'] == 'buffer' and 'size' in p:
+                size = p['size'] + [0]
+            elif p['type'] == 'cubemap':
                 size = [p.get('size', 256)] * 2 + [0]
             elif p['type'] == 'volume':
                 size = list(p.get('size', [32, 32, 32]))
@@ -554,7 +597,7 @@ def build_bundle(sh, d, optimize=False, keep=None):
                        float(mo.get('ry', 0.25)), float(mo.get('period_s', 60)),
                        float(t.get('wrap_s', 3600)), float(t.get('max_delta_s', 1 / 15)), float(t.get('scale', 1)),
                        float(wd.get('frozen_s', 0)), float(wd.get('activity', 0.002)), float(wd.get('reseed_s', 0)),
-                       float(wd.get('slow_ms', 0)), int(wd.get('seed_frames', 0)), 0, 0, 0,
+                       float(wd.get('slow_ms', 0)), int(wd.get('seed_frames', 0)), int(r.get('target_fps', 0)), 0, 0,
                        sh['id'].encode()[:63], sh['title'].encode()[:63])
     assert len(head) == HEAD
     return head + b''.join(recs) + b''.join(blobs), report
@@ -599,7 +642,7 @@ def manifest_for(sh):
         'version_name': sh.get('version_name', f'{sh["version"]}.0'),
         'creator': sh.get('creator', {'id': 'pinstant', 'name': 'Pinstant'}),
         'type': 'app', 'category': 'Screen savers', 'suspend': 'none',
-        'requires': {'format': FORMAT_ID, 'format_api': FORMAT_API},
+        'requires': {'format': FORMAT_ID, 'format_api': FORMAT_API_AUDIO if uses_audio(sh) else FORMAT_API},
         'content': ['shader/shader.pshd'],
         'description': sh['description'].rstrip() + '\n\n' + line,
         'license': lic['spdx'],
@@ -611,6 +654,7 @@ def manifest_for(sh):
             'attribution': lic['attribution'], 'author': src['author'], 'source_url': src.get('url', ''),
             'retrieved': src.get('retrieved', ''), 'source_header': lic['source_header'],
             'page_label': lic['page_label'], 'class': lic['class'], 'status': lic['status'],
+            **({'basis': lic['basis']} if lic.get('basis') else {}),
             'non_commercial': f['non_commercial'], 'share_alike': f['share_alike'],
             'attribution_required': f['attribution_required'],
             'price': 'free-only' if f['non_commercial'] else lic.get('price', 'any'),
@@ -624,6 +668,12 @@ def manifest_for(sh):
     # "availability": "engine-test".
     if src.get('ai_disclosure'):
         m['license_terms']['ai_disclosure'] = src['ai_disclosure']
+    # a music visualiser: the screensaver setting "When music plays" picks among these
+    # (kernel scrsave.c); shader.json "music_visualiser", by default whether it reads the audio
+    if sh.get('music_visualiser', uses_audio(sh)):
+        m['music_visualiser'] = True
+        if 'visualiser' not in m['tags']:        # how the dashboard's "When music plays" row finds them
+            m['tags'] = list(m['tags']) + ['visualiser']
     return m
 
 
@@ -711,6 +761,8 @@ def cmd_new(a):
                 e['pass'] = sp
             elif i['type'] == 'keyboard':
                 e['asset'] = 'keyboard'
+            elif i['type'] in AUDIO_INPUTS:
+                e['asset'] = 'audio'                  # what the console plays (engine v4)
             else:
                 key = os.path.basename(i.get('filepath', ''))[:8]
                 e['asset'] = STOCK_SUBSTITUTES.get(key, 'TODO-choose-an-engine-asset')

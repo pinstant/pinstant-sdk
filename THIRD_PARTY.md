@@ -19,6 +19,15 @@ from elsewhere, or whose origin needs explaining.
 | GL headers | `include/GL/gl.h`, `include/GL/glu.h` | Written for pgl. Constant values are the standard OpenGL ones. | MIT |
 | Image decoder | `runtime/libpinshell/stb_image.h` (PNG + JPEG enabled) | Sean Barrett's stb_image (https://github.com/nothings/stb) | Public domain or MIT (dual, as stated at the end of the file); used under MIT |
 
+### Used only by programs with `"cxx_stdlib": "libstdc++"`
+
+| Component | Files | Origin | Licence |
+|---|---|---|---|
+| GNU libstdc++ and libgcc (GCC 11.4.0) | `prebuilt/libstdcxx/` (headers with two recorded changes; archives unchanged) | Ubuntu 22.04 packages `libstdc++-11-dev-arm64-cross` and `libgcc-11-dev-arm64-cross`, version `11.4.0-1ubuntu1~22.04.3cross1` (`prebuilt/libstdcxx/provenance.json`), Copyright Free Software Foundation, Inc. | **GPL-3.0-or-later WITH GCC-exception-3.1** (`prebuilt/libstdcxx/licenses/`). The Runtime Library Exception lets programs compiled against it use any licence. |
+
+`runtime/libpinstdcxx/` (the glibc shim and C header additions,
+[docs/cxx-stdlib.md](docs/cxx-stdlib.md)) is own MIT code.
+
 ### Linked only by programs that use `"libs": ["pinlua"]` or `["pinbridge"]`
 
 | Component | Files | Origin | Licence |
@@ -80,6 +89,14 @@ combined program is distributed under GPL-2.0. See
 [ports/quake/README.md](ports/quake/README.md).
 
 ## Build-time tools (not shipped)
+
+The optional [pgl-gles](docs/gles.md) component uses the Mesa revision
+listed below for Gallium, V3D and the shader compiler. Khronos OpenGL ES
+headers retain their notices under `include/GLES2`, `include/GLES3` and
+`include/KHR`. The [build notes](prebuilt/pgl-gles/README.md) describe
+the selected GCC runtime objects and how to rebuild the archive.
+The package includes `runtime/pgl-gles/MESA-LICENSE.rst` and the GCC
+copyright and runtime exception information from `prebuilt/pgl-gles/`.
 
 The optional `pinvulkan` component contains the pinned Mesa V3DV runtime and
 native Pinstant adapters. Khronos Vulkan headers are vendored in

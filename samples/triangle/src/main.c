@@ -1,6 +1,6 @@
 // triangle - Pinstant SDK sample: pgl (OpenGL 1.1 subset) on the V3D GPU.
 //   A spinning colour triangle over a textured, depth-tested quad.
-//   Left/Right change the speed, Esc exits.
+//   Left/Right change speed, P toggles pause on mini-dash (off by default), Esc exits.
 // SPDX-License-Identifier: MIT
 #include <pinstant/pin.h>
 #include <GL/gl.h>
@@ -35,12 +35,17 @@ int pin_main(int argc, char **argv)
     pgl_init(W, H);
     GLuint tex = make_checker();
     float angle = 0, speed = 1.5f;
+    int pause_on_minidash = 0;
 
     while (!pin_quit_requested()) {
         pin_input_update();
         if (pin_key_pressed(PIN_KEY_ESCAPE)) break;
         if (pin_key_down(PIN_KEY_LEFT))  speed -= 0.05f;
         if (pin_key_down(PIN_KEY_RIGHT)) speed += 0.05f;
+        if (pin_key_pressed(PIN_KEY_P)) {
+            pause_on_minidash = !pause_on_minidash;
+            pin_set_pause_on_minidash(pause_on_minidash);
+        }
         if (!pin_paused()) angle += speed;
 
         glViewport(0, 0, W, H);

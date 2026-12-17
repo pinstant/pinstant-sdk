@@ -17,8 +17,20 @@ of the License, or (at your option) any later version.
 #include <stdlib.h>
 #include <string.h>
 #include <pinstant/pin.h>
+#ifdef PIN_GLQUAKE_ENGINE
+#include <pinstant/pin_engine.h>
+#endif
 #include <pgl/pgl.h>
 #include "pi_platform.h"
+#include <pinstant/pin_duo_link.h>
+
+static const struct pin_duo_link *link_api;
+static int duo_player;
+int plat_duo_player(void) { return duo_player; }
+int plat_duo_call(unsigned op, void *buf, unsigned n)
+{
+    return link_api ? link_api->call(op, buf, n) : -1;
+}
 
 #ifndef QUAKE_RENDER_W
 #define QUAKE_RENDER_W 1280
@@ -191,6 +203,17 @@ static void pump(void)
         case PIN_EV_RESUMED:
             paused_us += (uint64_t)(uint32_t)e.value;
             break;
+#if defined(PIN_EV_VIEW_CHANGED) && defined(PGL_HAS_RENDER_SIZE)
+        /* Kept running under the dashboard, shown in a card: draw that small
+         * (same buffers, same coordinates; the display scales it), and at
+         * the full size again when in front. */
+        case PIN_EV_VIEW_CHANGED:
+            if (pgl_render_size((int)e.value, (int)e.value2) != 0) pgl_render_size(0, 0);
+            break;
+        case PIN_EV_FOREGROUNDED:
+            pgl_render_size(0, 0);
+            break;
+#endif
         case PIN_EV_SUSPENDING:
             if (quake_up) Host_WriteConfiguration();
             break;
@@ -225,7 +248,31 @@ int plat_render_size(int *w, int *h)
     return 0;
 }
 
-const char *plat_cmdline(void) { return QUAKE_CMDLINE; }
+/* The display reports this player's current half. Keep the full-size
+ * allocation and fit each view into it without reinitialising GL. */
+int plat_duo_size(int *w, int *h)
+{
+    struct pin_display_info di = { .size = sizeof di };
+    if (duo_player && pin_abi()->display_info(&di) == 0 && di.width && di.height) {
+        plat_render_size(w, h);
+        if (di.width * *h < di.height * *w)
+            *w = ((*h * di.width / di.height) + 7) & ~15;
+        else
+            *h = ((*w * di.height / di.width) + 1) & ~1;
+        return 1;
+    }
+    return 0;
+}
+
+const char *plat_cmdline(void)
+{
+    if (duo_player == 2) return "+name \"Player 2\" +color 4 +connect duo";
+    if (duo_player == 1)
+        return plat_duo_call(PIN_DUO_MODE, NULL, 0) == 1
+            ? "-listen 2 +name \"Player 1\" +color 13 +coop 0 +deathmatch 1 +fraglimit 15 +map e1m6"
+            : "-listen 2 +name \"Player 1\" +color 13 +deathmatch 0 +coop 1 +fraglimit 0 +map e1m1";
+    return QUAKE_CMDLINE;
+}
 
 void plat_quit(void) { pin_exit(0); }
 
@@ -269,7 +316,24 @@ static void hud(void *pixels, int w, int h, int pitch)
 /* ---- entry ---- */
 int pin_main(int argc, char **argv)
 {
+#ifdef PIN_GLQUAKE_ENGINE
+    const struct pin_engine_launch *game = pin_engine_launch();
+    if (!game) {
+        pin_log("GLQuake needs a Quake cart.");
+        return 0;
+    }
+    if (!game->format || strcmp(game->format, "quake-pak") || game->format_api != 1 ||
+        !game->content_count || !game->content || strcmp(game->content[0], "id1/pak0.pak"))
+        pin_panic("GLQuake needs quake-pak API 1 with id1/pak0.pak first");
+#endif
     t0_us = pin_time_us();
+    const struct pin_boot *boot = pin_boot_info();
+    if (boot && boot->get_abi)
+        link_api = (const void *)boot->get_abi(PIN_DUO_LINK_ABI, sizeof *link_api);
+    if (link_api && link_api->major == PIN_DUO_LINK_ABI && link_api->call) {
+        duo_player = 1 + plat_duo_call(PIN_DUO_INDEX, NULL, 0);
+        pin_log("Quake Duo: Player %d, %s", duo_player, plat_cmdline());
+    }
     /* Extra bindings on top of id's default.cfg (arrows, Ctrl fire, Space
      * jump, Enter/Esc menus): WASD movement, E also jumps. An in-memory
      * read-only file (libc ramfs_add); config.cfg in the save folder still

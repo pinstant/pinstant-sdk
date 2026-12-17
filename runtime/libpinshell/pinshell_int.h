@@ -27,13 +27,13 @@ typedef struct {
     int      fs;                     // PIN_CARDFS_* (same numbering as pin_shell.h PIN_FS_*)
     int      read_only, format, progress;
     uint32_t generation;
-    uint64_t size_bytes, free_bytes;
+    uint64_t size_bytes, free_bytes, apps_revision;
     char     label[24], volume_id[40], error[64], busy_text[48];
 } psa_card_t;
 
 typedef struct {
     char id[65];
-    int  shell, playable, version, sdk_api;
+    int  shell, playable, version, sdk_api, duo;
 } psa_app_t;
 
 #define PSA_ROOT_CARD   0
@@ -45,13 +45,14 @@ int      psa_card_info(psa_card_t *o);                 // 0 ok, < 0 (no permissi
 int      psa_card_format(void);
 int      psa_card_adopt(void);
 int      psa_app_scan(psa_app_t *out, int max, int first);
-int      psa_app_launch(const char *id);              // 0 after modal close; full-screen success does not return
+int      psa_app_launch(const char *id, int mode);              // 0 after modal close; full-screen success does not return
 int      psa_app_suspended(char id[65]);              // 1 = present
 int      psa_app_resume(void);                         // returns only on failure
 int      psa_app_quit_suspended(uint32_t grace_ms);
 // Network: -1 = no network service; else bit0 link, bit1 configured; ip = a.b.c.d
 int      psa_net(char ip[16]);
 uint64_t psa_now_ms(void);
+uint64_t psa_now_us(void);
 void     psa_yield(void);                             // sys_yield: the kernel moves network packets here
 int64_t  psa_utc_s(void);
 int      psa_setting_get(const char *key, char *val, int cap);   // length or < 0
@@ -59,6 +60,7 @@ const char *psa_self_id(void);
 // Boot: the app that ran before this (re)start. 0 = there was one.
 int      psa_last_run(char *id, int idsz, int *status);
 void    *psa_read(int root, const char *path, size_t *len);      // malloc'd, NUL-terminated
+int      psa_read_head(int root, const char *path, void *buf, size_t n);   // a file's first n bytes: 0 / -1
 // Calls fn(name, is_dir, size, ctx) for every entry of a folder; < 0 if absent.
 int      psa_list(int root, const char *dir, void (*fn)(const char *name, int is_dir, uint64_t size, void *ctx), void *ctx);
 int      psa_exists(int root, const char *path);
@@ -128,6 +130,7 @@ void ps_bridge_sweep_end(void);
 // --------------------------------------------------------------- shell_store.c
 void ps_store_init(void);
 void ps_store_poll(void);             // async HTTP, decodes, account polling, jobs
+void ps_dashboards_changed(void);
 int  ps_store_busy(void);             // a download/install job is queued or running
 // --------------------------------------------------------------- 6e proposal
 // Proposed pin_shell.h 0.5 additions (systems + tags, PLATFORM_PLAN 6e),
@@ -353,4 +356,17 @@ int  psa_audio_write(const int16_t *frames, uint32_t count);                    
 int  psa_audio_queued(void);
 void ps_sound_poll(void);                                                        // shell_sound.c
 
+// The console's transfer card (shell_xfer.c, pin_transfer.h): store downloads
+// (ps_store_xfer, shell_store.c) and automatic updates (shell_auto.c).
+void ps_xfer(uint32_t id, uint32_t kind, uint32_t state, uint32_t flags, uint64_t done, uint64_t total,
+             const char *title, const char *detail);
+void ps_store_xfer(void);
+
+void ps_work_poll(void);                  // shell_work.c
+int ps_on_worker(void);                   // shell_work.c: this context is one of the shell's workers
+int ps_work_stopping(void);               // ... workers are being stopped: a long job ends early
+void *ps_prefetch_get(int psa_root, const char *path, size_t *len, int *hit);   // shell_core.c: a rescan's file, read ahead
+int psa_root_of_pin(uint32_t pin_root);
+void psa_hook_pinsys_reads(void);         // shell_abi.c: libpinsys reads see the prefetch too   // shell_abi.c (-1: not card/apps)
+const void *ps_worker_req(void);          // ... and its WRQ1 table (const struct pin_req_api *), else 0
 #endif

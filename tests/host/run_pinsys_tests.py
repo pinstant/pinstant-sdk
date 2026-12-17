@@ -142,6 +142,24 @@ def engine_tests(exe, w, hello, server):
     ej = json.load(open(efile))
     check(ej == {'note': {'keep': [1, 2]}, 'defaults': {'snes': 'org.test.later', 'nes': 'org.test.nesb'}},
           'engines.json written atomically, other members + defaults kept')
+    cart = 'com.test.nesgame'
+    rc, _, _, o = eng('cart', cart, 'org.test.nesa', 'cart', cart, '?',
+                       'cart', 'com.test.doomgame', 'org.test.nesa')
+    check(o['cart'][:2] == ['cart 0 org.test.nesa pinned=1 duo=1'] * 2 and
+          o['cart'][2].startswith('cart -') and 'org.test.nesb pinned=0 duo=0' in o['cart'][2],
+          'explicit cart engine wins and incompatible overrides are refused')
+    rc, _, _, o = eng('set', 'nes', 'org.test.nesb', 'cart', cart, '?')
+    check(o['cart'] == ['cart 0 org.test.nesa pinned=1 duo=1'], 'default edits preserve cart selection')
+    elf = os.path.join(card, 'pinstant', 'games', 'org.test.nesa', 'engine.elf')
+    os.rename(elf, elf + '.away')
+    try:
+        rc, _, _, o = eng('cart', cart, '?')
+        check(o['cart'] == ['cart 0 org.test.nesb pinned=0 duo=0'], 'missing provider falls back with its Duo flag')
+    finally:
+        os.rename(elf + '.away', elf)
+    rc, _, _, o = eng('cart', cart, '?', 'cart', cart, '-')
+    check(o['cart'] == ['cart 0 org.test.nesa pinned=1 duo=1', 'cart 0 org.test.nesb pinned=0 duo=0'] and
+          json.load(open(efile)) == dict(ej, games={}), 'reinstall, clear override and preserve other preferences')
     check(not os.path.exists(efile + '.pin-tmp'), 'no temp file left')
     rc, fm, sy, o = eng('set', 'nes', '-', 'dump')
     check(json.load(open(efile))['defaults'] == {'snes': 'org.test.later'} and fm['nes']['default'] == 'org.test.nesa',

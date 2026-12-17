@@ -7,18 +7,40 @@
 #define C(k) (u->t->color[PUI_C_##k])
 #define PAD 32
 
+void (*pui_hook_begin)(struct pui *u);
+void (*pui_hook_end)(struct pui *u);
+
 void pui_begin(struct pui *u, struct pui_canvas *c, const struct pui_theme *t, struct pui_input *in)
 {
     u->c = c; u->t = t; u->in = in;
     u->n = 0; u->used = 0; u->focus_seen = 0;
+    u->active_list_seen = 0;
+    if (u->active_list != u->focus) u->active_list = 0;
+    if (u->list_from_top != u->active_list) u->list_from_top = 0;
+    pui_back(u, in);
+    if (pui_hook_begin) pui_hook_begin(u);
 }
 
-void pui_set_focus(struct pui *u, uint32_t id) { u->focus = id; }
+void pui_set_focus(struct pui *u, uint32_t id)
+{
+    if (id != u->focus) u->active_list = 0;
+    u->focus = id;
+}
+
+int pui_back(struct pui *u, struct pui_input *in)
+{
+    if (!(in->nav & PUI_NAV_BACK)) return 0;
+    if (!pui_list_active(u, u->focus)) return 1;
+    u->active_list = 0;
+    in->nav &= ~(PUI_NAV_BACK | PUI_NAV_OK | PUI_NAV_DIRS | PUI_NAV_NEXT | PUI_NAV_PREV);
+    return 0;
+}
 
 static int add(struct pui *u, uint32_t id, int x, int y, int w, int h)
 {
     if (u->n < PUI_MAX_ITEMS) {
         u->it[u->n].id = id;
+        u->it[u->n].list = 0;
         u->it[u->n].x = (int16_t)x; u->it[u->n].y = (int16_t)y;
         u->it[u->n].w = (int16_t)w; u->it[u->n].h = (int16_t)h;
         u->n++;
@@ -36,7 +58,32 @@ static int pressed(struct pui *u, uint32_t bit)
 
 static int iabs(int v) { return v < 0 ? -v : v; }
 
+static int end_focus(struct pui *u);
 int pui_end(struct pui *u)
+{
+    uint32_t before = u->focus;
+    uint32_t nav = u->in->nav & ~u->used;
+    int moved = end_focus(u);
+    if (!u->active_list_seen || u->focus != u->active_list) u->active_list = 0;
+    // Wait for all controls to register, including ones drawn after the list.
+    int down = before && moved && before != u->focus && (nav & PUI_NAV_DIRS) == PUI_NAV_DOWN;
+    if (!u->control_below && (down || u->focus_from_above)) {
+        for (int i = 0; i < u->n; i++) if (u->it[i].id == u->focus && u->it[i].list) {
+            int below = 0;
+            for (int j = 0; j < u->n; j++)
+                if (u->it[j].y > u->it[i].y) { below = 1; break; }
+            if (!below) { u->list_from_top = u->active_list = u->focus; moved = 1; }
+            break;
+        }
+    }
+    u->focus_from_above = 0;
+    if (pui_hook_end) pui_hook_end(u);              // pinui's own keyboard draws over everything
+    return moved;
+}
+int pui_take(struct pui *u, uint32_t bit) { return pressed(u, bit); }
+int pui_add_item(struct pui *u, uint32_t id, int x, int y, int w, int h) { return add(u, id, x, y, w, h); }
+
+static int end_focus(struct pui *u)
 {
     if (!u->n) return 0;
     if (!u->focus_seen) { u->focus = u->it[0].id; return 1; }
@@ -84,12 +131,15 @@ void pui_focus_ring(struct pui *u, int x, int y, int w, int h, int r)
     pui_ring(u->c, x - g - t, y - g - t, w + 2 * (g + t), h + 2 * (g + t), r + g + t, t, C(ACCENT_HI));
 }
 
+uint32_t pui_window_bg(const struct pui *u) { return u->t->flags & PUI_THEME_WINDOW_GLASS ? 0 : C(BG); }
+
 int pui_window_frame(struct pui *u, const char *title)
 {
     struct pui_canvas *c = u->c;
     pui_clear(c, 0);
-    int r = (int)u->t->radius * 3 / 2;
-    pui_rrect(c, 0, 0, c->w, c->h, r, C(BG));
+    int r = (int)u->t->radius * 3 / 2;        // the console's window glass has these corners too
+    uint32_t bg = pui_window_bg(u);
+    if (bg) pui_rrect(c, 0, 0, c->w, c->h, r, bg);
     pui_ring(c, 0, 0, c->w, c->h, r, 1, C(LINE));
     if (!title || !title[0]) return PAD;
     int base = PAD + pui_font_ascent(PUI_FONT_TITLE) - 6;
@@ -114,17 +164,43 @@ int pui_button(struct pui *u, uint32_t id, int x, int y, int w, int h, const cha
     return pui_button_font(u, id, x, y, w, h, label, flags, PUI_FONT_BODY);
 }
 
+uint32_t pui_list_input(struct pui *u, uint32_t id, int x, int y, int w, int h, int n, int *sel)
+{
+    int index = u->n;
+    int focused = add(u, id, x, y, w, h);
+    if (index < u->n) u->it[index].list = n > 0;
+    if (!focused) return 0;
+    uint32_t mask = PUI_NAV_DIRS | PUI_NAV_OK | PUI_NAV_NEXT | PUI_NAV_PREV;
+    uint32_t nav = u->in->nav & ~u->used & mask;
+    if (!pui_list_active(u, id)) {
+        if (n <= 0 || !(nav & PUI_NAV_OK)) return 0;
+        u->active_list = id;
+        nav = 0;                      // entering never chooses the first row
+    }
+    if (u->list_from_top == id) { *sel = 0; u->list_from_top = 0; }
+    // Release before pui_end so the same arrow can reach the next widget
+    // or the enclosing mini-dash. Page keys remain local to an active list.
+    if ((nav & (PUI_NAV_LEFT | PUI_NAV_RIGHT)) ||
+        ((nav & PUI_NAV_UP) && *sel <= 0) ||
+        ((nav & PUI_NAV_DOWN) && *sel >= n - 1)) {
+        u->active_list = 0;
+        return 0;
+    }
+    u->active_list_seen = 1;
+    u->used |= mask;
+    return n > 0 ? nav : 0;
+}
+
 int pui_list(struct pui *u, uint32_t id, int x, int y, int w, int h, int row_h,
              const char *const *items, int n, int *sel, int *top)
 {
-    int f = add(u, id, x, y, w, h);
+    uint32_t nav = pui_list_input(u, id, x, y, w, h, n, sel);
+    int f = pui_list_active(u, id);
     int r = (int)u->t->radius;
     if (*sel >= n) *sel = n - 1;
     if (*sel < 0) *sel = 0;
-    if (f && n) {
-        if (*sel > 0 && pressed(u, PUI_NAV_UP)) (*sel)--;
-        if (*sel < n - 1 && pressed(u, PUI_NAV_DOWN)) (*sel)++;
-    }
+    if (*sel > 0 && (nav & PUI_NAV_UP)) (*sel)--;
+    if (*sel < n - 1 && (nav & PUI_NAV_DOWN)) (*sel)++;
     int vis = row_h > 0 ? h / row_h : 1;
     if (vis < 1) vis = 1;
     if (*sel < *top) *top = *sel;
@@ -136,9 +212,9 @@ int pui_list(struct pui *u, uint32_t id, int x, int y, int w, int h, int row_h,
     pui_clip(u->c, x, y, w, h);
     for (int i = *top; i < n && i < *top + vis + 1; i++) {
         int ry = y + (i - *top) * row_h;
-        if (i == *sel) {
-            pui_rrect(u->c, x + 6, ry + 4, w - 12, row_h - 8, r - 4, f ? C(RAISED) : C(SURFACE));
-            pui_rrect(u->c, x + 6, ry + 12, 4, row_h - 24, 2, f ? C(ACCENT_HI) : C(LINE));
+        if (f && i == *sel) {
+            pui_rrect(u->c, x + 6, ry + 4, w - 12, row_h - 8, r - 4, C(RAISED));
+            pui_rrect(u->c, x + 6, ry + 12, 4, row_h - 24, 2, C(ACCENT_HI));
         }
         int base = ry + (row_h + pui_font_ascent(PUI_FONT_BODY) * 72 / 100) / 2;
         pui_text(u->c, PUI_FONT_BODY, x + 24, base, items[i], i == *sel || !f ? C(TEXT) : C(TEXT_DIM));
@@ -148,8 +224,8 @@ int pui_list(struct pui *u, uint32_t id, int x, int y, int w, int h, int row_h,
         int th = h * vis / n, ty = y + (h - th) * *top / (n - vis);
         pui_rrect(u->c, x + w - 8, ty + 4, 4, th - 8, 2, C(LINE));
     }
-    if (f) pui_focus_ring(u, x, y, w, h, r);
-    return f && n && pressed(u, PUI_NAV_OK) ? *sel : -1;
+    if (u->focus == id && (!f || n <= 0)) pui_focus_ring(u, x, y, w, h, r);
+    return (nav & PUI_NAV_OK) ? *sel : -1;
 }
 
 int pui_field(struct pui *u, uint32_t id, int x, int y, int w, int h, char *buf, int cap, const char *placeholder)

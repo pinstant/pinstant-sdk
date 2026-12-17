@@ -107,12 +107,12 @@ def test_pin_new_native_and_engine_validate(tmp_path):
 
 
 def test_pin_new_graphics(tmp_path):
-    """--graphics picks the API of the 3d template: opengl (pgl) is the default, vulkan is C and C++
+    """--graphics picks the API of the 3d template: opengl (pgl) is the default, GLES and Vulkan are C and C++
     only, and the 2d template has no graphics API. A refused "pin new" writes nothing."""
     def tree(d):
         return {str(p.relative_to(d)): p.read_bytes() for p in sorted(d.rglob('*')) if p.is_file()}
     h = run(PIN, 'new', '--help').stdout
-    assert '--graphics {opengl,vulkan}' in h and 'PREVIEW' not in h and 'NOT READY' not in h
+    assert '--graphics {opengl,gles,vulkan}' in h and 'PREVIEW' not in h and 'NOT READY' not in h
     for lang in ('c', 'cpp', 'rust'):
         made = {}
         for name, extra in (('default', []), ('opengl', ['--graphics', 'opengl'])):
@@ -199,6 +199,33 @@ def test_pinpkg_rejects_bad_manifest(tmp_path):
     (tmp_path / 'manifest.json').write_text(json.dumps({'id': 'Bad Id', 'title': '', 'version': 0}))
     r = run(PINPKG, '--check', str(tmp_path))
     assert r.returncode == 1 and '"id"' in r.stderr and '"version"' in r.stderr
+
+
+def _png(path, w, h):
+    import struct
+    import zlib
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    raw = b''.join(b'\0' + b'\x40\x20\x60' * w for _ in range(h))
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+def test_pinpkg_hero_16x9_and_legacy_note(tmp_path, capsys):
+    """The hero is 1920x1080; the old 1920x620 still passes with one note; other sizes fail."""
+    pk = load('pinpkg_hero', PINPKG)
+    for (w, h), errs, note in (((1920, 1080), 0, False), ((1920, 620), 0, True), ((1920, 700), 1, False)):
+        p = tmp_path / f'hero{w}x{h}.png'
+        _png(p, w, h)
+        e = pk.check_art(str(p), 'hero')
+        assert len(e) == errs, e
+        assert not errs or 'must be exactly 1920x1080' in e[0]
+        pk.check_art(str(p), 'hero')                                   # noted once per file
+        err = capsys.readouterr().err
+        assert err.count('media.hero is 1920x620, the old hero size') == (1 if note else 0), err
+    _png(tmp_path / 'card.png', 1920, 620)
+    assert pk.check_art(str(tmp_path / 'card.png'), 'card')           # only the hero has the legacy size
 
 
 def test_pin_check_golden_elf():
@@ -417,3 +444,63 @@ def test_pinctl_unpaired_is_a_clean_error(monkeypatch):
     with pytest.raises(SystemExit) as e:
         pc.main(['--host', '127.0.0.1', 'status'])
     assert 'not paired' in str(e.value)
+
+
+def test_minidash_tab_manifest():
+    """docs/minidash-tabs.md: "minidash_tab" is checked like "tab", microapps only; "hide_from_apps" needs one of them."""
+    sys.path.insert(0, os.path.join(T, 'pinpkg'))
+    import pinpkg
+    base = {'id': 'org.ci.micro', 'type': 'app', 'presentation': 'micro', 'title': 'Micro', 'version': 1,
+            'version_name': '1.0', 'entry': 'game.elf', 'sdk_api': 1, 'abi': {'major': 1, 'minor': 0},
+            'sdk_version': '1.0.0', 'category': 'Media', 'media': {}}
+    def errs(**kw):
+        return [e for e in pinpkg.validate_manifest(dict(base, **kw), None) if 'tab' in e or 'hide_from_apps' in e]
+    assert errs() == []
+    assert errs(minidash_tab={'id': 'media', 'title': 'Media', 'icon': 'play', 'compact': True}, hide_from_apps=True) == []
+    assert errs(minidash_tab={'id': 'Bad Id', 'compact': True})
+    assert errs(minidash_tab={'id': 'media', 'icon': 'rocket', 'compact': True})
+    assert errs(minidash_tab={'id': 'media', 'compact': 'yes'})
+    assert errs(minidash_tab={'id': 'media'})                       # no compact layout: no tab
+    assert errs(minidash_tab={'id': 'media', 'compact': False})
+    assert errs(minidash_tab={'id': 'media', 'size': 3, 'compact': True})
+    assert errs(minidash_tab='media')
+    assert errs(hide_from_apps=True)
+    assert errs(presentation='modal', minidash_tab={'id': 'media', 'compact': True})
+    glass = lambda **kw: [e for e in pinpkg.validate_manifest(dict(base, **kw), None) if 'window_glass' in e]
+    assert glass(window_glass=False) == [] and glass(window_glass=True) == []
+    assert glass(window_glass='off') and glass(presentation=None, window_glass=False)
+
+# ------------------------------------------------------------------ pinctl deploy-os confirm
+class _FakeConfirm:
+    def __init__(self, outcomes):
+        self.outcomes, self.calls = list(outcomes), 0
+
+    def json(self, method, path, body=None, **kw):
+        assert (method, path) == ('POST', '/v1/os/confirm')
+        self.calls += 1
+        o = self.outcomes.pop(0) if self.outcomes else self.outcomes_last
+        if isinstance(o, BaseException):
+            raise o
+        return o
+
+
+def test_pinctl_confirm_tryboot():
+    m = load('pinctl_confirm', PINCTL)
+    ok = _FakeConfirm([{'confirmed': True}])
+    assert m.confirm_tryboot(ok, pause=0).startswith('confirmed: os/next')
+    # only a 404 (no endpoint) is an older kernel
+    old = _FakeConfirm([SystemExit('pinctl: POST /v1/os/confirm: HTTP 404 not found')])
+    assert 'older kernel' in m.confirm_tryboot(old, pause=0)
+    # a transient failure is retried, then confirmed
+    flaky = _FakeConfirm([ConnectionResetError('reset'), {'confirmed': True}])
+    assert m.confirm_tryboot(flaky, pause=0).startswith('confirmed') and flaky.calls == 2
+    # failures that never clear are an error, not "older kernel"
+    bad = _FakeConfirm([SystemExit('pinctl: POST /v1/os/confirm: HTTP 503 busy')] * 3)
+    with pytest.raises(SystemExit) as e:
+        m.confirm_tryboot(bad, tries=3, pause=0)
+    assert 'confirm failed' in str(e.value) and 'HTTP 503' in str(e.value) and bad.calls == 3
+    down = _FakeConfirm([TimeoutError('timed out')] * 2)
+    with pytest.raises(SystemExit):
+        m.confirm_tryboot(down, tries=2, pause=0)
+    # a reply that says nothing is pending is not an error
+    assert 'no tryboot pending' in m.confirm_tryboot(_FakeConfirm([{'confirmed': False}]), pause=0)

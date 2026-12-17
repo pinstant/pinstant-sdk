@@ -218,6 +218,19 @@ pub fn quit_requested() -> bool {
     unsafe { ffi::pin_quit_requested() != 0 }
 }
 /// Between Paused and Resumed (overlay open).
+/// The next character typed, under the keyboard's layout (OS 7.2): the first
+/// call turns text events on; `None` when none is queued or the kernel is
+/// older (fall back to `Key::to_ascii` there). Not for Ctrl / Alt / GUI
+/// chords nor control keys (read Enter, Backspace, arrows as keys).
+pub fn text_next() -> Option<char> {
+    let c = unsafe { ffi::pin_text_next() };
+    if c > 0 { char::from_u32(c as u32) } else { None }
+}
+
+/// Re-read the held keys from the kernel; a key whose release was lost stops
+/// being held. False on kernels without `input_keys`.
+pub fn resync() -> bool { unsafe { ffi::pin_input_resync() == 0 } }
+
 pub fn paused() -> bool {
     unsafe { ffi::pin_paused() != 0 }
 }
@@ -234,8 +247,15 @@ pub mod pad {
     pub fn pressed(slot: i32, button: u16) -> bool { unsafe { ffi::pin_pad_pressed(slot, button as i32) != 0 } }
     /// `button` went up since the previous update.
     pub fn released(slot: i32, button: u16) -> bool { unsafe { ffi::pin_pad_released(slot, button as i32) != 0 } }
-    /// Raw axis value (-32768..32767; triggers 0..32767), no deadzone.
+    /// Axis value (-32768..32767; triggers 0..32767): raw unless `deadzone` was set.
     pub fn axis(slot: i32, axis: u16) -> i32 { unsafe { ffi::pin_pad_axis(slot, axis as i32) } }
+    /// OS 7.2: the OS applies a deadzone (rescaled to the full range) to this
+    /// program's axes: `Some((stick, trigger))` 1..30000, 0 = defaults
+    /// (8000 / 2000); `None` = raw. False on older kernels (axes stay raw).
+    pub fn deadzone(dz: Option<(u16, u16)>) -> bool {
+        let r = match dz { Some((s, t)) => unsafe { ffi::pin_pad_deadzone(s as i32, t as i32) }, None => unsafe { ffi::pin_pad_deadzone(-1, 0) } };
+        r == 0
+    }
     /// Kernel snapshot of a slot (None on kernels without `input_pad`).
     pub fn state(slot: i32) -> Option<pinstant_sys::abi::pin_pad_state> {
         let mut s = pinstant_sys::abi::pin_pad_state::default();

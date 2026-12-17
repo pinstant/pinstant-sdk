@@ -1,0 +1,11 @@
+{
+  "id":"org.pinstant.prism",
+  "engine":"2.0",
+  "version":3,
+  "release":"1.2",
+  "title":"Prism",
+  "creator":"Pinstant",
+  "category":"Demo",
+  "description":"PGL textured cube. Left and Right rotate, A freezes the spin, B exits.",
+  "art":"font"
+}

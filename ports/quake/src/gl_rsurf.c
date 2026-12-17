@@ -659,6 +659,24 @@ void DrawGLPoly (glpoly_t *p)
 }
 
 
+static void R_UploadLightmap(int i)
+{
+	glRect_t *rect = &lightmap_rectchange[i];
+	if (!lightmap_modified[i])
+		return;
+	lightmap_modified[i] = false;
+	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, rect->t,
+		BLOCK_WIDTH, rect->h, gl_lightmap_format, GL_UNSIGNED_BYTE,
+		lightmaps + (i * BLOCK_HEIGHT + rect->t) * BLOCK_WIDTH * lightmap_bytes);
+	rect->l = BLOCK_WIDTH;
+	rect->t = BLOCK_HEIGHT;
+	rect->h = rect->w = 0;
+}
+
+#ifdef PGL_QUAKE_MODERN
+#include "pgl_world.h"
+#endif
+
 /*
 ================
 R_BlendLightmaps
@@ -669,13 +687,15 @@ void R_BlendLightmaps (void)
 	int			i, j;
 	glpoly_t	*p;
 	float		*v;
-	glRect_t	*theRect;
 
 	if (r_fullbright.value)
 		return;
 	if (!gl_texsort.value)
 		return;
 
+#ifdef PGL_QUAKE_MODERN
+	World_Flush();
+#endif
 	glDepthMask (0);		// don't bother writing Z
 
 	if (gl_lightmap_format == GL_LUMINANCE)
@@ -698,24 +718,7 @@ void R_BlendLightmaps (void)
 		if (!p)
 			continue;
 		GL_Bind(lightmap_textures+i);
-		if (lightmap_modified[i])
-		{
-			lightmap_modified[i] = false;
-			theRect = &lightmap_rectchange[i];
-//			glTexImage2D (GL_TEXTURE_2D, 0, lightmap_bytes
-//			, BLOCK_WIDTH, BLOCK_HEIGHT, 0, 
-//			gl_lightmap_format, GL_UNSIGNED_BYTE, lightmaps+i*BLOCK_WIDTH*BLOCK_HEIGHT*lightmap_bytes);
-//			glTexImage2D (GL_TEXTURE_2D, 0, lightmap_bytes
-//				, BLOCK_WIDTH, theRect->h, 0, 
-//				gl_lightmap_format, GL_UNSIGNED_BYTE, lightmaps+(i*BLOCK_HEIGHT+theRect->t)*BLOCK_WIDTH*lightmap_bytes);
-			glTexSubImage2D(GL_TEXTURE_2D, 0, 0, theRect->t, 
-				BLOCK_WIDTH, theRect->h, gl_lightmap_format, GL_UNSIGNED_BYTE,
-				lightmaps+(i* BLOCK_HEIGHT + theRect->t) *BLOCK_WIDTH*lightmap_bytes);
-			theRect->l = BLOCK_WIDTH;
-			theRect->t = BLOCK_HEIGHT;
-			theRect->h = 0;
-			theRect->w = 0;
-		}
+		R_UploadLightmap(i);
 		for ( ; p ; p=p->chain)
 		{
 			if (p->flags & SURF_UNDERWATER)
@@ -776,15 +779,21 @@ void R_RenderBrushPoly (msurface_t *fa)
 		return;
 	}
 
-	if (fa->flags & SURF_UNDERWATER)
-		DrawGLWaterPoly (fa->polys);
+#ifdef PGL_QUAKE_MODERN
+	if (!(fa->flags & SURF_UNDERWATER) && !r_fullbright.value && !r_lightmap.value &&
+	    gl_lightmap_format == GL_LUMINANCE && world_program)
+		World_Queue(fa->polys, t->gl_texturenum, fa->lightmaptexturenum);
 	else
-		DrawGLPoly (fa->polys);
+#endif
+	{
+		if (fa->flags & SURF_UNDERWATER)
+			DrawGLWaterPoly (fa->polys);
+		else
+			DrawGLPoly (fa->polys);
 
-	// add the poly to the proper lightmap chain
-
-	fa->polys->chain = lightmap_polys[fa->lightmaptexturenum];
-	lightmap_polys[fa->lightmaptexturenum] = fa->polys;
+		fa->polys->chain = lightmap_polys[fa->lightmaptexturenum];
+		lightmap_polys[fa->lightmaptexturenum] = fa->polys;
+	}
 
 	// check for lightmap modification
 	for (maps = 0 ; maps < MAXLIGHTMAPS && fa->styles[maps] != 255 ;
@@ -1561,7 +1570,9 @@ void BuildSurfaceDisplayList (msurface_t *fa)
 		}
 	}
 	poly->numverts = lnumverts;
-
+#ifdef PGL_QUAKE_MODERN
+	World_Append(poly);
+#endif
 }
 
 /*
@@ -1601,6 +1612,9 @@ void GL_BuildLightmaps (void)
 	model_t	*m;
 	extern qboolean isPermedia;
 
+#ifdef PGL_QUAKE_MODERN
+	World_Reset();
+#endif
 	memset (allocated, 0, sizeof(allocated));
 
 	r_framecount = 1;		// no dlightcache
@@ -1668,6 +1682,9 @@ void GL_BuildLightmaps (void)
  		GL_SelectTexture(TEXTURE1_SGIS);
 
 	//
+#ifdef PGL_QUAKE_MODERN
+	World_Upload();
+#endif
 	// upload all lightmaps that were filled
 	//
 	for (i=0 ; i<MAX_LIGHTMAPS ; i++)

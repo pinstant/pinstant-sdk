@@ -31,4 +31,10 @@ void pin_fb_present(struct pin_fb *fb);
 void pin_fb_clear(struct pin_fb *fb, uint32_t c);
 int  pin_fb_text(struct pin_fb *fb, int x, int y, int s, uint32_t c, const char *t);
 void pin_screen_size(int *w, int *h);
+void pin_player_update(void);
+int  pin_player_get(int player, struct pin_player_state *out);
+int  pin_player_pad_pressed(int player, int button);
+int  pin_player_mouse_down(int player, int button);
+int64_t pin_player_mouse_dx(int player);
+int64_t pin_player_mouse_dy(int player);
 #endif

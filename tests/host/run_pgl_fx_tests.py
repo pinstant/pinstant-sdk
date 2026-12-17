@@ -40,9 +40,13 @@ def cc():
     sys.exit("no host C compiler (set CC)")
 
 
-def build(out):
+def build(out, stream=False):
     src = ["runtime/pgl/pgl.c", "runtime/pgl/pgl_v3d.c", "runtime/pgl/pgl_fx.c",
            "tests/host/pgl_fx/fake_gpu.c", "tests/host/pgl_fx/scene.c"]
+    if stream:
+        # stream.c includes the real V3D backend to exercise its internal tiler.
+        src.remove("runtime/pgl/pgl_v3d.c")
+        src[-1] = "tests/host/pgl_fx/stream.c"
     cmd = [cc(), "-O1", "-g", "-Wall", "-Wno-unused-function", "-D_USE_MATH_DEFINES", "-D_CRT_SECURE_NO_WARNINGS",
            "-DSCENE_FX", "-Iinclude", "-Iruntime/v3d", "-Iruntime/pgl", *src, "-o", str(out)]
     if os.name != "nt":
@@ -87,6 +91,9 @@ def vp_offset(p):
 def main():
     tmp = Path(tempfile.mkdtemp(prefix="pglfx"))
     exe = tmp / ("scene.exe" if os.name == "nt" else "scene")
+    upload = tmp / ("stream.exe" if os.name == "nt" else "stream")
+    build(upload, stream=True)
+    subprocess.run([str(upload)], check=True)
     build(exe)
     subprocess.run([str(exe), "legacy", str(tmp / "legacy.txt")], check=True, stdout=subprocess.DEVNULL)
     got = normalise((tmp / "legacy.txt").read_text())
@@ -123,6 +130,9 @@ def main():
             (480, 35), (240, 18), (120, 9), (240, 18),           # the strip
             (1920, 1080)]
     assert sizes[1] == want, sizes[1]
+    for f in (46, 48):
+        assert sizes[f] == [want[0], want[1], want[1], want[-1]], sizes[f]
+        assert sizes[f + 1] == [want[-1]], sizes[f + 1]
     # MEDIUM: the passes take turns. Frame 2: backdrop 0. Frame 3: the layer and the strip (backdrop 1).
     assert sizes[2] == want[:4] + want[-1:], sizes[2]
     assert sizes[3] == want[4:], sizes[3]

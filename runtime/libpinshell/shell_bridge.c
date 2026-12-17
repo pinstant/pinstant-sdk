@@ -573,29 +573,65 @@ void ps_bridge_sweep_end(void)
 // there or went away (the installer, the inbox, the storage screen's
 // uninstall, a card edited on a PC): a bridge package without an entry gets
 // one, an entry without its package is removed with its cache.
+// The bridge packages' manifests: read and parsed by a file worker job
+// when the shell has them (a card read each, on every apps change: about
+// 70 ms in one frame after an install on a Pi 400), else here.
+#define BS_MAX 64
+static struct bs_job {
+    struct pin_shell_work w;
+    int live, n;
+    uint32_t ag, cg;
+    char id[BS_MAX][65];
+    signed char ok[BS_MAX], read[BS_MAX];
+    char title[BS_MAX][96], err[BS_MAX][96];
+} bsj;
+static void bs_one(int i)
+{
+    char p[160], err[160] = "";
+    size_t len = 0;
+    snprintf(p, sizeof p, PINSYS_GAMES "/%s/manifest.json", bsj.id[i]);
+    char *js = psa_read(PSA_ROOT_CARD, p, &len);
+    struct pin_bridge_info *info = js ? malloc(sizeof *info) : 0;
+    // only what this console runs: a valid manifest that delivers data and nothing else
+    int ok = info && !pin_bridge_manifest_parse(js, len, info, PIN_SHELL_BRIDGE_TEST_UNSAFE, err, sizeof err) && info->delivers_data && !info->delivers_native &&
+             !strcmp(info->id, bsj.id[i]);
+    bsj.ok[i] = (signed char)ok; bsj.read[i] = js != 0;
+    snprintf(bsj.title[i], sizeof bsj.title[i], "%s", ok ? info->title : "");
+    snprintf(bsj.err[i], sizeof bsj.err[i], "%s", info ? err : "no memory");
+    free(info);
+    free(js);
+}
+static void bs_run(void *arg) { (void)arg; for (int i = 0; i < bsj.n; i++) bs_one(i); }
+
 void ps_bridge_sync(void)
 {
     static uint32_t seen_apps, seen_card;
     if (ps_in_job || !ps_card_ready()) return;
-    uint32_t ag = pin_shell_apps_generation(), cg = pin_shell_card_generation();
-    if (ag == seen_apps && cg == seen_card) return;
-    seen_apps = ag; seen_card = cg;
-    int na = pin_shell_app_count();
-    for (int i = 0; i < na; i++) {
-        struct pin_app_info a;
-        if (pin_shell_app_get(i, &a) || strcmp(a.type, "bridge") || !id_ok(a.id, strlen(a.id))) continue;
-        char p[160], err[160];
-        size_t len = 0;
-        snprintf(p, sizeof p, PINSYS_GAMES "/%s/manifest.json", a.id);
-        char *js = pinsys_read_file(PIN_ROOT_CARD, p, &len);
-        struct pin_bridge_info *info = js ? malloc(sizeof *info) : 0;
-        // only what this console runs: a valid manifest that delivers data and nothing else
-        int ok = info && !pin_bridge_manifest_parse(js, len, info, PIN_SHELL_BRIDGE_TEST_UNSAFE, err, sizeof err) && info->delivers_data && !info->delivers_native &&
-                 !strcmp(info->id, a.id);
-        if (ok && pinsys_bridge_ensure(a.id, info->title) == 1) psa_log("bridge: %s is now in the list of stores", a.id);
-        else if (js && !ok) psa_log("bridge: %s is not listed (%s)", a.id, info ? err : "no memory");
-        free(info);
-        free(js);
+    if (bsj.live) {
+        if (!pin_shell_work_done(&bsj.w)) return;
+        bsj.live = 0;
+    } else {
+        uint32_t ag = pin_shell_apps_generation(), cg = pin_shell_card_generation();
+        if (ag == seen_apps && cg == seen_card) return;
+        int na = pin_shell_app_count();
+        bsj.n = 0; bsj.ag = ag; bsj.cg = cg;
+        for (int i = 0; i < na && bsj.n < BS_MAX; i++) {
+            struct pin_app_info a;
+            if (pin_shell_app_get(i, &a) || strcmp(a.type, "bridge") || !id_ok(a.id, strlen(a.id))) continue;
+            snprintf(bsj.id[bsj.n++], sizeof bsj.id[0], "%s", a.id);
+        }
+        if (bsj.n && pin_shell_work_io()) {
+            bsj.live = 1;
+            bsj.w.fn = bs_run; bsj.w.arg = 0;
+            pin_shell_work_submit2(&bsj.w, PIN_SHELL_WORK_PREFETCH | PIN_SHELL_WORK_F_IO);
+            return;
+        }
+        bs_run(0);
+    }
+    seen_apps = bsj.ag; seen_card = bsj.cg;
+    for (int i = 0; i < bsj.n; i++) {
+        if (bsj.ok[i] && pinsys_bridge_ensure(bsj.id[i], bsj.title[i]) == 1) psa_log("bridge: %s is now in the list of stores", bsj.id[i]);
+        else if (bsj.read[i] && !bsj.ok[i]) psa_log("bridge: %s is not listed (%s)", bsj.id[i], bsj.err[i]);
     }
     for (int s = pinsys_store_count() - 1; s > 0; s--) {     // entries whose package went away
         const char *sid = pinsys_bridge_url_id(pinsys_store_url(s));

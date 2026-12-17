@@ -384,6 +384,8 @@ qsocket_t *NET_Connect (char *host)
 			goto JustDoIt;
 		}
 
+        if (Q_strcasecmp(host, "duo") == 0)
+            goto JustDoIt;  // private link, no discovery poll
 		if (hostCacheCount)
 		{
 			for (n = 0; n < hostCacheCount; n++)

@@ -393,14 +393,10 @@ def main():
     w = tempfile.mkdtemp(prefix='pincloud-')
     exe = os.path.join(w, 'test_cloud.exe')
     S_ = os.path.join(SDK, 'tests', 'host')
-    subprocess.check_call(['clang', '-O1', '-g', '-w', '-D_CRT_SECURE_NO_WARNINGS', '-DPIN_SHELL_PROPOSE_05', '-DPIN_SHELL_PROPOSE_06',
-                           '-DPIN_SHELL_PROPOSE_08', '-DZSTD_DISABLE_ASM', '-DZSTD_MULTITHREAD=0',
-                           '-I', os.path.join(S_, 'compat'), '-I', os.path.join(SDK, 'include'),
-                           '-I', os.path.join(SDK, 'runtime', 'libpinsys'), '-I', os.path.join(SDK, 'runtime', 'libpinshell'),
-                           os.path.join(S_, 'host_abi.c'), os.path.join(S_, 'host_shell_abi.c'), os.path.join(S_, 'test_cloud.c')] +
-                          [os.path.join(SDK, 'runtime', 'libpinsys', f) for f in os.listdir(os.path.join(SDK, 'runtime', 'libpinsys')) if f.endswith('.c')] +
-                          [os.path.join(SDK, 'runtime', 'libpinshell', f) for f in os.listdir(os.path.join(SDK, 'runtime', 'libpinshell')) if f.endswith('.c')] +
-                          ['-lws2_32', '-o', exe])
+    # (the shell runs store bridges: built as the libpinshell tests are, Lua included)
+    env = dict(os.environ, TEST_SRC=os.path.join(S_, 'test_cloud.c'),
+               EXTRA_CFLAGS='-DCLOUD_LAZY' if os.environ.get('CLOUD_LAZY') else '')
+    subprocess.check_call(['sh', os.path.join(S_, 'build_pinshell.sh'), exe], env=env)
     CARD = os.path.join(w, 'card')
     for gid in ('org.test.alpha', 'org.test.beta', 'org.test.gamma'):
         os.makedirs(os.path.join(CARD, 'pinstant', 'games', gid))

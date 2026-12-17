@@ -1,0 +1,8 @@
+# build outputs
+build/
+dist/
+# game data and art made from it (regenerate: see README.md)
+*.wad
+games/*/media/
+games/*/store/
+games/doom1/id-docs/

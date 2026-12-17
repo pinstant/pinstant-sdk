@@ -20,7 +20,7 @@
 struct ss_args {
     char tz[48];        /* IANA zone ("Europe/London"), "UTC" if not given */
     char store[96];     /* the console's default store, "" if not given */
-    int  preview;       /* started from Settings > Screensaver > Preview */
+    int  preview;       /* started from Settings > Shaders > Preview */
 };
 void ss_args_parse(int argc, char **argv, struct ss_args *a);
 

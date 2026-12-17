@@ -1,0 +1,11 @@
+{
+  "id":"org.pinstant.snake.cart",
+  "engine":"2.0",
+  "version":5,
+  "release":"1.4",
+  "title":"Snake Pocket",
+  "creator":"Pinstant",
+  "category":"Arcade",
+  "description":"Beat your saved best. Steer with the D-pad. Collect berries and timed gold bonuses. A starts or pauses, B returns to Home.",
+  "art":"font"
+}

@@ -53,7 +53,8 @@ int main(int argc, char **argv)
         "  { \"id\": \"scale\", \"label\": \"Scaling\", \"type\": \"choice\", \"options\": [ { \"value\": \"pixel\", \"label\": \"P\" }, { \"value\": \"fit\", \"label\": \"F\" } ] },\n"
         "  { \"id\": \"show_fps\", \"label\": \"FPS\", \"type\": \"toggle\", \"default\": true },\n"
         "  { \"id\": \"volume\", \"label\": \"Vol\", \"type\": \"range\", \"min\": 0, \"max\": 100, \"step\": 10, \"default\": 80 },\n"
-        "  { \"id\": \"bright\", \"label\": \"B\", \"type\": \"range\", \"min\": -3, \"max\": 3 } ] }";
+        "  { \"id\": \"bright\", \"label\": \"B\", \"type\": \"range\", \"min\": -3, \"max\": 3 } ],\n"
+        "  \"dynamic_resolution\": { \"default\": true, \"min\": 60 } }";
     char v[24];
     table = argc > 1 && !strcmp(argv[1], "table");
     if (!table) {                                    // an older OS: the manifest's defaults
@@ -63,11 +64,14 @@ int main(int argc, char **argv)
         CHECK(pin_engine_setting_int("bright", 9) == -3, "range without default: min");
         CHECK(pin_engine_setting_get("nope", v, sizeof v) == -1 && pin_engine_setting_int("nope", 42) == 42, "undeclared: -1 / def");
         CHECK(pin_engine_settings_changed() == 1 && pin_engine_settings_changed() == 0, "changed: once at the start");
+        CHECK(pin_engine_setting_bool("dynres", 0) == 1 && pin_engine_setting_int("dynres_min", 0) == 60, "dynamic_resolution defaults");
     } else {                                         // the OS's values
         CHECK(pin_engine_setting_get("scale", v, sizeof v) == 3 && !strcmp(v, "fit"), "the OS's value");
         CHECK(pin_engine_setting_get("scale", v, 2) == 3 && !strcmp(v, "f"), "cut to the buffer");
         CHECK(pin_engine_setting_int("volume", 0) == 30, "the OS's integer");
         CHECK(pin_engine_setting_get("show_fps", v, sizeof v) == -1, "not served: -1");
+        CHECK(pin_engine_setting_bool("dynres", 0) == 1 && pin_engine_setting_int("dynres_min", 0) == 60,
+              "dynres unknown to the OS: the manifest's defaults");
         CHECK(pin_engine_settings_changed() == 1 && pin_engine_settings_changed() == 0, "changed: once at the start");
         gen++; strcpy(scale, "pixel");
         CHECK(pin_engine_settings_changed() == 1 && pin_engine_setting_get("scale", v, sizeof v) > 0 && !strcmp(v, "pixel"), "a change is seen once");

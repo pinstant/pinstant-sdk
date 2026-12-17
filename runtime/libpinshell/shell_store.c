@@ -108,7 +108,10 @@ static void store_url(char *out, size_t cap, int s, const char *path)
 }
 
 // ================================================================== async HTTP
-enum { K_CATS = 1, K_BROWSE, K_DETAIL, K_LIBRARY, K_CREATOR, K_IMAGE, K_ENGINES, K_IDENT, K_PROBE };
+enum { K_CATS = 1, K_BROWSE, K_DETAIL, K_LIBRARY, K_CREATOR, K_IMAGE, K_ENGINES, K_IDENT, K_PROBE, K_NEWEST };
+#define NEWEST_MAX 24
+static int newest[NEWEST_MAX], n_newest = -1, newest_wanted = 1;   // "New and updated" (pin_shell_store_newest)
+static uint64_t newest_err_t;
 
 typedef struct {
     int      used, done, err, status, kind, store;
@@ -119,6 +122,12 @@ typedef struct {
     size_t   n, cap;
     int      too_big;
     http_req r;
+    // OS 7.1: the JSON answer is tokenised on a worker before its handler runs
+    struct pin_shell_work pw;
+    int      parse;                // 1 on a worker, 2 done
+    int      orphan;               // cancelled while being parsed: freed once the worker is done
+    json_tok_t *tok;
+    int      ntok;
 } areq_t;
 
 static areq_t reqs[MAX_INFLIGHT];
@@ -166,7 +175,13 @@ static areq_t *find_req(int kind, int store, const char *key)
 
 static void req_free(areq_t *q)
 {
+    if (q->parse == 1 && !pin_shell_work_done(&q->pw)) {   // the worker still has the bytes: later
+        pin_shell_work_cancel(&q->pw);
+        q->orphan = 1; q->kind = 0; q->key[0] = 0;
+        return;
+    }
     free(q->buf);
+    free(q->tok);
     memset(q, 0, sizeof *q);
 }
 
@@ -175,6 +190,16 @@ static void req_cancel(areq_t *q)
     if (!q || !q->used) return;
     if (!q->done) http_cancel(&q->r);
     req_free(q);
+}
+
+static void parse_run(void *arg)
+{
+    areq_t *q = arg;
+    int max = (int)(q->n / 2) + 64;
+    json_tok_t *t = malloc(sizeof *t * (size_t)max);
+    int n = t ? json_parse(q->buf, q->n, t, max) : -1;
+    if (n <= 0) { free(t); t = 0; }
+    q->tok = t; q->ntok = n;
 }
 
 // GET path (server-relative, or an absolute URL) on store s.
@@ -207,6 +232,11 @@ static areq_t *req_get(int kind, int s, const char *path, int auth, const char *
 static int parse_body(areq_t *q, json_tok_t **tp)
 {
     *tp = 0;
+    if (q->parse == 2) {                     // tokenised on a worker already
+        q->parse = 0;
+        *tp = q->tok; q->tok = 0;
+        return *tp ? q->ntok : -1;
+    }
     if (!q->buf || !q->n) return -1;
     int max = (int)(q->n / 2) + 64;
     json_tok_t *t = malloc(sizeof *t * (size_t)max);
@@ -391,7 +421,8 @@ typedef struct {
     char      id[65];
     int       kind;                // 0..PIN_ART_KINDS-1 art, 100+i screenshot i of the detail
     char      url[160];
-    int       state;               // 0 wanted, 1 loading, 2 ready, 3 failed, 4 downloaded (to decode)
+    int       state;               // 0 wanted, 1 loading, 2 ready, 3 failed, 4 downloaded (to decode), 5 decoding
+    struct img_job *job;           // state 5: on the shell's worker (shell_work.c)
     uint32_t *px;
     int       w, h;
     char     *raw;
@@ -412,9 +443,31 @@ static img_t *img_find(int s, const char *id, int kind)
     return 0;
 }
 
+// A downloaded picture is decoded on the shell's worker; the job is its own
+// allocation (imgs moves as entries come and go), dropped with the entry or
+// left to finish if the entry goes first.
+struct img_job { struct pin_shell_work w; char *raw; size_t len; uint32_t *px; int wd, ht; int orphan; struct img_job *next; };
+static struct img_job *img_orphans;
+static void img_job_run(void *arg)
+{
+    struct img_job *j = arg;
+    j->px = ps_decode_image(j->raw, j->len, &j->wd, &j->ht);
+    free(j->raw);
+    j->raw = 0;
+}
+static void img_orphans_reap(void)
+{
+    for (struct img_job **pp = &img_orphans; *pp; ) {
+        struct img_job *j = *pp;
+        if (!pin_shell_work_done(&j->w)) { pp = &j->next; continue; }
+        *pp = j->next;
+        free(j->px); free(j);
+    }
+}
 static void img_drop(int i)
 {
     img_t *m = &imgs[i];
+    if (m->job) { m->job->next = img_orphans; img_orphans = m->job; m->job = 0; }
     if (m->state == 1) {
         for (int k = 0; k < MAX_INFLIGHT; k++)
             if (reqs[k].used && reqs[k].kind == K_IMAGE && reqs[k].tag == m->serial) req_cancel(&reqs[k]);
@@ -481,16 +534,33 @@ static void img_pump(void)
     // forget wanted images nobody looks at any more
     for (int i = 0; i < n_imgs; i++)
         if (imgs[i].state == 0 && now - imgs[i].used_ms > ART_FORGET_MS) img_drop(i--);
-    // decode one downloaded image per call (tens of ms at most)
+    // decoded pictures come back from the worker; new downloads go to it
+    // (up to two at a time: they are tens of ms each, and the frame loop
+    // never waits for one)
+    img_orphans_reap();
+    int decoding = 0;
     for (int i = 0; i < n_imgs; i++) {
         img_t *m = &imgs[i];
-        if (m->state != 4) continue;
-        m->px = ps_decode_image(m->raw, m->rawlen, &m->w, &m->h);
-        free(m->raw);
-        m->raw = 0;
+        if (m->state != 5) continue;
+        if (!pin_shell_work_done(&m->job->w)) { decoding++; continue; }
+        m->px = m->job->px; m->w = m->job->wd; m->h = m->job->ht;
+        free(m->job);
+        m->job = 0;
         m->state = m->px ? 2 : 3;
         if (m->px) img_bytes += (size_t)m->w * (size_t)m->h * 4;
-        break;
+    }
+    for (int i = 0; i < n_imgs && decoding < 2; i++) {
+        img_t *m = &imgs[i];
+        if (m->state != 4) continue;
+        struct img_job *j = calloc(1, sizeof *j);
+        if (!j) break;
+        j->raw = m->raw; j->len = m->rawlen;
+        m->raw = 0;
+        j->w.fn = img_job_run; j->w.arg = j;
+        m->job = j;
+        m->state = 5;
+        decoding++;
+        pin_shell_work_submit(&j->w);                   // (no worker: decoded here, collected next call)
     }
     // start fetches: most recently wanted first
     while (inflight(K_IMAGE) < MAX_ART_INFLIGHT && inflight(0) < MAX_INFLIGHT) {
@@ -727,6 +797,45 @@ int pin_shell_store_result(int i, struct pin_store_game *out)
     *out = games[results[i]].g;
     return 0;
 }
+
+// "New and updated" (os7): the default store's list by sort=updated.
+static void newest_finished(areq_t *q)
+{
+    json_tok_t *t;
+    int n = q->err == HTTP_OK && q->status == 200 ? parse_body(q, &t) : -1;
+    if (n <= 0) { newest_err_t = psa_now_ms(); if (n_newest < 0) n_newest = 0; newest_wanted = 1; store_gen++; return; }
+    int a = t[0].type == JSON_ARR ? 0 : json_obj_get(q->buf, t, n, 0, "games"), k = 0;
+    for (int i = 0; a >= 0 && t[a].type == JSON_ARR && i < t[a].size && k < NEWEST_MAX; i++) {
+        int gi = parse_summary(q->store, q->buf, t, n, json_arr_get(t, n, a, i));
+        if (gi >= 0) newest[k++] = gi;
+    }
+    free(t);
+    n_newest = k;
+    newest_err_t = 0;
+    store_gen++;
+}
+static void newest_poll(uint64_t now)
+{
+    if (!newest_wanted || !store_on(0) || !reach(0) || find_req(K_NEWEST, 0, 0)) return;
+    if (newest_err_t && now - newest_err_t < RETRY_MS) return;
+    char q[96];
+    snprintf(q, sizeof q, "/api/v1/games?per_page=%d&sort=updated", NEWEST_MAX);
+    if (req_get(K_NEWEST, 0, q, 1, 0, 0)) newest_wanted = 0;
+}
+int pin_shell_store_newest_count(void)
+{
+    ps_init();
+    stores_sync();
+    if (n_newest < 0 && !(store_on(0) && reach(0))) return 0;
+    return n_newest;
+}
+int pin_shell_store_newest(int i, struct pin_store_game *out)
+{
+    if (i < 0 || i >= n_newest) return -1;
+    *out = games[newest[i]].g;
+    return 0;
+}
+void pin_shell_store_newest_refresh(void) { newest_wanted = 1; newest_err_t = 0; }
 
 int pin_shell_store_category_count(void) { ps_init(); cats_view(); return n_cats; }
 const char *pin_shell_store_category(int i) { return i >= 0 && i < n_cats ? cats[i] : ""; }
@@ -1179,10 +1288,22 @@ int pin_shell_library_owns(const char *id)
 }
 
 // ================================================================== downloads
+#ifdef PIN_SHELL_NO_INSTALL
+// Catalogue-only targets can use the shared Store without linking the
+// package installer, updater, transfer UI or their privileged services.
+int ps_store_busy(void) { return flow == 1 || job_signout >= 0; }
+static int dl_queue(int s, const char *id, int update) { return -1; }
+int pin_shell_store_get(const char *id) { return -1; }
+int pin_shell_store_update(const char *id) { return -1; }
+int pin_shell_store_adopt_update(int store, const char *origin, const char *id, int from, int to) { return -1; }
+int pin_shell_dashboard_install(const char *id) { return -1; }
+void pin_shell_download_status(const char *id, struct pin_dl_status *o) { memset(o, 0, sizeof *o); }
+void ps_store_xfer(void) {}
+#else
 typedef struct {
     char     id[65];
     int      store;
-    int      adopt, expected_from, expected_to;
+    int      dashboard, adopt, expected_from, expected_to;
     char     store_id[40],store_base[128];
     int      state, update, phase;           // phase: 0 download, 1 install
     uint64_t total;
@@ -1396,13 +1517,58 @@ static int adopt_full(dl_t *d)
     free(tokens);free(js);return r;
 }
 
+// A Store listing alone must never grant permission to install a shell.
+// Resolve it again against the default system update feed, stable only.
+static int get_dashboard(dl_t *d)
+{
+    if (d->store!=0 || pinsys_store_active()!=0 || pinsys_store_is_bridge(0) || !ps_card_ready())
+        return pinsys_fail(PINSYS_E_STORE,"Use the system Store with a game card attached");
+    char path[200], url[300]="", sha[72]="", id[65]="", *js=NULL;
+    snprintf(path,sizeof path,"/api/v1/system/updates?shell=%s:0&channel=stable",d->id);
+    size_t len=0;
+    int st=pinsys_api("GET",path,NULL,0,&js,&len);
+    json_tok_t t[256];
+    int n=st==200 && js?json_parse(js,len,t,256):-1;
+    int sh=n>0?json_obj_get(js,t,n,0,"shell"):-1;
+    int lt=sh>=0?json_obj_get(js,t,n,sh,"latest"):-1;
+    int f=lt>=0?json_obj_get(js,t,n,lt,"full"):-1;
+    int64_t ver=0, size=0;
+    int ok=f>=0 && !json_get_str(js,t,n,sh,"id",id,sizeof id) && !strcmp(id,d->id) &&
+        !json_get_int(js,t,n,lt,"version",&ver) && ver>0 && ver<=2147483647 &&
+        !json_get_str(js,t,n,f,"url",url,sizeof url) && url[0]=='/' && url[1]!='/' &&
+        !json_get_str(js,t,n,f,"sha256",sha,sizeof sha) && strlen(sha)==64 &&
+        !json_get_int(js,t,n,f,"size",&size) && size>0;
+    free(js);
+    if (!ok) return pinsys_fail(PINSYS_E_STORE,"No compatible stable dashboard");
+    const char *pkg="pinstant/cache/dashboard.tar.zst";
+    d->total=(uint64_t)size;
+    int r=pinsys_download(url,pkg,d->total,sha,&d->bytes);
+    if(!r) {
+        d->phase=1;
+        d->state=PIN_DL_INSTALLING;
+        r=pinsys_install_dashboard(pkg,d->id,(int)ver,sha,&d->inst);
+        if(!r)ps_dashboards_changed();
+    }
+    pinsys_card_rmtree(pkg);
+    return r;
+}
+
+int pin_shell_dashboard_install(const char *id)
+{
+    if (!id_ok(id) || !ps_card_ready() || !store_on(0) || pinsys_store_is_bridge(0)) return -1;
+    game_t *g=game_find(0,id);
+    if(!g || strcmp(g->g.type,"shell") || ps_store_busy() || dl_queue(0,id,0)) return -1;
+    dl_find(id)->dashboard=1;
+    return 0;
+}
+
 static void run_download(dl_t *d)
 {
     ps_in_job = 1;
     d->state = PIN_DL_DOWNLOADING;
     int r = 0, was = pinsys_store_active();
     pinsys_store_use(d->store);
-    if (!d->adopt && !d->update && pinsys_signed_in()) {
+    if (!d->dashboard && !d->adopt && !d->update && pinsys_signed_in()) {
         char path[120], *js = 0;
         snprintf(path, sizeof path, "/api/v1/me/library/%s", d->id);
         int st = pinsys_api("POST", path, "{}", 1, &js, 0);
@@ -1410,7 +1576,8 @@ static void run_download(dl_t *d)
         if (st == 200 || st == 201) ss[d->store].lib_dirty = 1;
         else psa_log("library add %s: HTTP %d", d->id, st);
     }
-    if (ps_card_ready()) {
+    if (d->dashboard) r=get_dashboard(d);
+    else if (ps_card_ready()) {
         int inst = pinsys_installed_version(d->id) > 0;
         if(d->adopt)r=adopt_full(d);
         else if (d->update || (inst && pinsys_game_origin(d->id) == d->store)) {
@@ -1434,6 +1601,8 @@ static void run_download(dl_t *d)
     store_gen++;
 }
 
+#endif
+
 // ================================================================== store list sync
 static uint32_t shape_of(void)
 {
@@ -1453,6 +1622,7 @@ static void reset_store_data(void)
     for (int i = 0; i < MAX_INFLIGHT; i++) if (reqs[i].kind != K_PROBE) req_cancel(&reqs[i]);
     while (n_imgs) img_drop(n_imgs - 1);
     free(games); games = 0; n_games = cap_games = 0;
+    n_newest = -1; newest_wanted = 1; newest_err_t = 0;
     for (int s = 0; s < NS; s++) { free(ss[s].results); free(ss[s].lib); free(ss[s].cats); }
     memset(ss, 0, sizeof ss);
     free(results); results = 0; n_results = -1;
@@ -1645,6 +1815,13 @@ static void finish_requests(void)
     for (int i = 0; i < MAX_INFLIGHT; i++) {
         areq_t *q = &reqs[i];
         if (!q->used || !q->done) continue;
+        if (q->orphan) { if (pin_shell_work_done(&q->pw)) { q->parse = 2; req_free(q); } continue; }
+        if (q->kind != K_IMAGE && q->err == HTTP_OK && q->buf && q->n >= 4096 && !q->parse && pin_shell_work_io()) {
+            q->parse = 1;                    // big answers: tokenised on a worker first (small ones are quicker here)
+            q->pw.fn = parse_run; q->pw.arg = q;
+            pin_shell_work_submit2(&q->pw, PIN_SHELL_WORK_VISIBLE);
+        }
+        if (q->parse == 1) { if (!pin_shell_work_done(&q->pw)) continue; q->parse = 2; }
         if (q->store == 0 && q->kind != K_PROBE) {
             if (q->err == HTTP_OK) ps_set_server_ok(1);
             else if (q->err == HTTP_ERR_DNS || q->err == HTTP_ERR_CONNECT || q->err == HTTP_ERR_TIMEOUT) ps_set_server_ok(0);
@@ -1657,6 +1834,7 @@ static void finish_requests(void)
         case K_CREATOR: creator_finished(q); break;
         case K_IMAGE:   img_finished(q); break;
         case K_ENGINES: engfor_finished(q); break;
+        case K_NEWEST:  newest_finished(q); break;
         case K_IDENT:
         case K_PROBE:   ident_finished(q); break;
         }
@@ -1673,6 +1851,7 @@ static int any_reach_at_all(void)
 void ps_store_poll(void)
 {
     static int was_online;
+    ps_store_xfer();                         // the console's transfer card (also during a job: the busy hook)
     int online = ps_net_online();
     finish_requests();
     if (!ps_in_job) stores_sync();
@@ -1685,6 +1864,7 @@ void ps_store_poll(void)
             for (int i = 0; i < 8; i++) if (engfor[i].state == 1) engfor[i].state = 0;
             if (probe.state == 1) probe.url[0] = 0;
             for (int s = 0; s < n_ss; s++) { if (reach(s)) continue; ss[s].browse_wanted = 1; if (ss[s].ident == 1) ss[s].ident = 0; }
+            if (!reach(0)) newest_wanted = 1;
             store_gen++;
         }
         was_online = 0;
@@ -1710,6 +1890,7 @@ void ps_store_poll(void)
         if (!pinsys_store_signed_in(s) && S->lib_loaded) { lib_clear(s); store_gen++; }
         if (!S->ident && !find_req(K_IDENT, s, 0) && req_get(K_IDENT, s, "/api/v1/store", 0, 0, 0)) S->ident = 1;
     }
+    newest_poll(now);
     img_pump();
 
     if (ps_in_job) return;                   // light path (busy hook): no new jobs
@@ -1775,10 +1956,55 @@ void ps_store_poll(void)
         store_gen++;
         return;
     }
+#ifndef PIN_SHELL_NO_INSTALL
     for (int i = 0; i < n_dls; i++)
         if (dls[i].state == PIN_DL_QUEUED) {
             int ready=ps_auto_manual_step();if(!ready)return;
             if(ready<0){dls[i].state=PIN_DL_FAILED;snprintf(dls[i].error,sizeof dls[i].error,"Previous update needs storage recovery");store_gen++;return;}
             run_download(&dls[i]);return;
         }
+#endif
 }
+
+#ifndef PIN_SHELL_NO_INSTALL
+// ================================================================== the transfer card (pin_transfer.h)
+// Each download as the console's small progress card: "Downloading Doom v4",
+// bytes, then "Installing" and "Installed" (or the error). Updates without a
+// byte count show as "Updating Doom v5" with their progress; a bridge that is
+// still building the package shows "Preparing". At most 4 reports a second
+// per download, plus every change of state.
+#include <pinstant/pin_transfer.h>
+void ps_store_xfer(void)
+{
+    static struct { uint32_t id; int state, phase; uint64_t at; } last[MAX_DLS];
+    uint64_t now = psa_now_ms();
+    for (int i = 0; i < n_dls; i++) {
+        dl_t *d = &dls[i];
+        uint32_t id = hash_str(d->id) | 1u;
+        int st = d->state, updating = st == PIN_DL_DOWNLOADING && !d->phase && ((d->update && !d->adopt) || d->inst > 0);   // no byte count there
+        int phase = st == PIN_DL_INSTALLING || d->phase ? 2 : updating ? 1 : 0;
+        int was = last[i].id == id ? last[i].state : PIN_DL_NONE;
+        int ended = st == PIN_DL_DONE || st == PIN_DL_FAILED;
+        if (st == PIN_DL_NONE || st == PIN_DL_QUEUED) continue;
+        if (ended && was != PIN_DL_DOWNLOADING && was != PIN_DL_INSTALLING) continue;   // said already (or never started here)
+        if (!ended && was == st && last[i].phase == phase && now - last[i].at < 250) continue;
+        last[i].id = id; last[i].state = st; last[i].phase = phase; last[i].at = now;
+        char title[48];
+        game_t *g = game_find(d->store, d->id);
+        if (g && g->g.title[0]) {
+            const char *vn = g->g.version_name;
+            if (vn[0]) snprintf(title, sizeof title, "%.30s %s%.12s", g->g.title, vn[0] >= '0' && vn[0] <= '9' ? "v" : "", vn);
+            else if (g->g.latest_version > 0) snprintf(title, sizeof title, "%.36s v%d", g->g.title, g->g.latest_version);
+            else snprintf(title, sizeof title, "%.40s", g->g.title);
+        } else snprintf(title, sizeof title, "%.40s", d->id);
+        if (st == PIN_DL_DONE) ps_xfer(id, PIN_XFER_INSTALL, PIN_XFER_DONE, PIN_XFER_F_STEPS, 1000, 1000, title, 0);
+        else if (st == PIN_DL_FAILED) ps_xfer(id, PIN_XFER_INSTALL, PIN_XFER_FAILED, PIN_XFER_F_STEPS, 0, 0, title, d->error);
+        else if (phase == 2) ps_xfer(id, PIN_XFER_INSTALL, PIN_XFER_RUNNING, PIN_XFER_F_STEPS, d->inst < 0 ? 0 : (uint64_t)d->inst, 1000, title, 0);
+        else if (phase == 1) {
+            char t[48];
+            snprintf(t, sizeof t, "Updating %.38s", title);
+            ps_xfer(id, PIN_XFER_TASK, PIN_XFER_RUNNING, PIN_XFER_F_STEPS, (uint64_t)d->inst, 1000, t, 0);
+        } else ps_xfer(id, PIN_XFER_DOWNLOAD, PIN_XFER_RUNNING, 0, d->bytes, d->total, title, d->total ? 0 : "Preparing...");
+    }
+}
+#endif

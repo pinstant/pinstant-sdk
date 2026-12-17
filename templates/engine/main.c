@@ -99,6 +99,8 @@ int pin_main(int argc, char **argv)
     if (saved && n == sizeof m && saved->magic == m.magic) m = *saved;
     free(saved);
 
+    // To freeze emulation while the mini-dash owns input, call
+    // pin_set_pause_on_minidash(1) here. Keep presenting in either mode.
     publish_tab();
     while (!pin_quit_requested()) {
         pin_input_update();

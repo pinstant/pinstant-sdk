@@ -27,6 +27,7 @@
 #include <pinstant/pin_shell.h>
 #include "json.h"
 #include "pinshell_int.h"
+#include "pinsys_int.h"
 
 #define SHELL_JSON "shell.json"
 #define MAX_VERS   16
@@ -328,6 +329,94 @@ int pin_shell_version_remove(const char *version)
     psa_log("shell version %s %ld removed (%d)", vs.id, n, r);
     ensure(1);
     return r < 0 ? -1 : 0;
+}
+
+// The boot manager verifies the full package on start. Never select a
+// staging directory or a card app. Scan only when a selector is visible.
+static struct pin_dashboard_info choices[32];
+static int nchoices;
+static uint64_t next_scan;
+static int dash_id(const char *id)
+{
+    if (!id || !*id || id[0]=='.' || strlen(id)>64 || !strchr(id,'.') || strstr(id,"..")) return 0;
+    for (;*id;id++) if (!((*id>='a' && *id<='z') || (*id>='0' && *id<='9') || *id=='.' || *id=='-')) return 0;
+    return 1;
+}
+static void dashboard_dir(const char *name, int dir, uint64_t size, void *ctx)
+{
+    (void)size; (void)ctx;
+    if (!dir || nchoices >= 32 || !dash_id(name)) return;
+    struct pin_dashboard_info *d = &choices[nchoices++];
+    memset(d, 0, sizeof *d);
+    snprintf(d->id, sizeof d->id, "%s", name);
+}
+static void dashboard_version(const char *name, int dir, uint64_t size, void *ctx)
+{
+    (void)size;
+    struct pin_dashboard_info *d = ctx;
+    if (!dir || !name[0] || name[0]=='0' || strlen(name)>10) return;
+    for (const char *p=name;*p;p++) if (*p<'0' || *p>'9') return;
+    long v = strtol(name, NULL, 10);
+    if (v <= d->version || v>2147483647) return;
+    char path[160];
+    snprintf(path,sizeof path,"shells/%s/%ld/manifest.json",d->id,v);
+    if (psa_exists(PSA_ROOT_SYSTEM,path)) d->version=(int)v;
+}
+int pin_shell_dashboard_count(void)
+{
+    ps_init();
+    if (ps_in_job || psa_now_ms()<next_scan) return nchoices;
+    nchoices=0;
+    psa_list(PSA_ROOT_SYSTEM,"shells",dashboard_dir,NULL);
+    int n=0;
+    for (int i=0;i<nchoices;i++) {
+        struct pin_dashboard_info d=choices[i];
+        char path[160];
+        snprintf(path,sizeof path,"shells/%s",d.id);
+        psa_list(PSA_ROOT_SYSTEM,path,dashboard_version,&d);
+        if (!d.version) continue;
+        snprintf(path,sizeof path,"shells/%s/%d/manifest.json",d.id,d.version);
+        size_t len=0;
+        char *js=psa_read(PSA_ROOT_SYSTEM,path,&len);
+        if (!js) continue;
+        json_tok_t *t=malloc(2048*sizeof *t);
+        int nt=t?json_parse(js,len,t,2048):-1;
+        char id[65]="", type[16]="", entry[128]="";
+        int64_t v=0;
+        int ok=nt>0 && !json_get_str(js,t,nt,0,"id",id,sizeof id) && !strcmp(id,d.id) &&
+            !json_get_str(js,t,nt,0,"type",type,sizeof type) && !strcmp(type,"shell") &&
+            !json_get_int(js,t,nt,0,"version",&v) && v==d.version &&
+            !json_get_str(js,t,nt,0,"entry",entry,sizeof entry) && pinsys_path_ok(entry);
+        if(ok) json_get_str(js,t,nt,0,"title",d.title,sizeof d.title);
+        free(t);free(js);
+        char file[240];
+        snprintf(file,sizeof file,"shells/%s/%d/%s",d.id,d.version,entry);
+        if(!ok || !psa_exists(PSA_ROOT_SYSTEM,file)) continue;
+        if(!d.title[0])snprintf(d.title,sizeof d.title,"%s",d.id);
+        d.running=!strcmp(d.id,psa_self_id());
+        choices[n++]=d;
+    }
+    next_scan=psa_now_ms()+5000;
+    return nchoices=n;
+}
+int pin_shell_dashboard_get(int index,struct pin_dashboard_info *out)
+{
+    if(!out || index<0 || index>=nchoices) return -1;
+    *out=choices[index];
+    return 0;
+}
+void ps_dashboards_changed(void) { next_scan=0; }
+int pin_shell_dashboard_select(const char *id)
+{
+    if(!dash_id(id) || ps_in_job || ps_store_busy() || !strcmp(id,psa_self_id()))return -1;
+    next_scan=0;
+    int n=pin_shell_dashboard_count();
+    for(int i=0;i<n;i++) if(!strcmp(id,choices[i].id)) {
+        char js[160];
+        int len=snprintf(js,sizeof js,"{\"shell\":\"%s\",\"version\":\"latest\",\"pinned\":false}\n",id);
+        return psa_write(PSA_ROOT_SYSTEM,SHELL_JSON,js,(size_t)len);
+    }
+    return -1;
 }
 
 int pin_shell_version_progress(void) { return -1; }

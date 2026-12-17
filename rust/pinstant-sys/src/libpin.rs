@@ -57,6 +57,12 @@ unsafe extern "C" {
     pub fn pin_pad_pressed(slot: c_int, button: c_int) -> c_int;
     pub fn pin_pad_released(slot: c_int, button: c_int) -> c_int;
     pub fn pin_pad_axis(slot: c_int, axis: c_int) -> c_int;
+    // OS 7.2 (pin_input.h): text under the keyboard's layout, pad deadzone, resync
+    pub fn pin_text_next() -> c_int;
+    pub fn pin_text_enable(on: c_int) -> c_int;
+    pub fn pin_pad_deadzone(stick: c_int, trigger: c_int) -> c_int;
+    pub fn pin_input_resync() -> c_int;
+    pub fn pin_input_keys_held(state: *mut u8) -> c_int;
     pub fn pin_pad_get(slot: c_int, out: *mut crate::abi::pin_pad_state) -> c_int;
     pub fn pin_quit_requested() -> c_int;
     pub fn pin_paused() -> c_int;

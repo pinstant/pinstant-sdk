@@ -59,7 +59,7 @@ def test_library_and_unpacked_copies_are_not_tracked_twice():
     """Only the compressed library is in git; lib/ stays build output."""
     if not os.path.exists(os.path.join(SDK, '.git')):
         pytest.skip('not a git checkout')
-    tracked = subprocess.run(['git', '-C', SDK, 'ls-files', 'lib', 'prebuilt'], capture_output=True, text=True).stdout.split()
+    tracked = subprocess.run(['git', '-C', SDK, 'ls-files', 'lib', 'prebuilt/pinvulkan'], capture_output=True, text=True).stdout.split()
     assert sorted(tracked) == ['prebuilt/pinvulkan/README.md', 'prebuilt/pinvulkan/aarch64/libpinvulkan.a.zst',
                                'prebuilt/pinvulkan/provenance.json'], tracked
 

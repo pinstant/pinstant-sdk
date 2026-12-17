@@ -53,5 +53,15 @@
     "licenses": [
       "../fonts/OFL.txt"
     ]
+  },
+  "profiles": {
+    "pi400": {},
+    "r40": {
+      "sources": [
+        "src/main.c"
+      ],
+      "libs": [],
+      "module": "snake"
+    }
   }
 }

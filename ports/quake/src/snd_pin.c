@@ -26,6 +26,7 @@ as published by the Free Software Foundation; either version 2
 of the License, or (at your option) any later version.
 */
 #include "quakedef.h"
+#include "pi_platform.h"
 #include <pinstant/pin.h>
 #include <pinstant/pin_audio.h>
 
@@ -50,6 +51,7 @@ qboolean SNDDMA_Init(void)
 		Con_Printf("snd_pin: no audio output (%d), playing silent\n", r);
 		return false;
 	}
+    if (plat_duo_player()) pin_voice_volume(output, 46396, 0); /* -3 dB */
 	memset(&pin_dma, 0, sizeof pin_dma);
 	shm = &pin_dma;
 	shm->splitbuffer = 0;
@@ -62,7 +64,7 @@ qboolean SNDDMA_Init(void)
 	shm->buffer = (unsigned char *)ring;
 	submitted = 0;
 	open_ok = 1;
-	Con_Printf("snd_pin: %d Hz stereo, queue %u frames -> console mixer -> HDMI\n", shm->speed, PIN_SND_QUEUE);
+	Con_Printf("snd_pin: %d Hz stereo, queue %u frames -> Pinstant audio stream\n", shm->speed, PIN_SND_QUEUE);
 	return true;
 }
 

@@ -53,9 +53,14 @@ void pglb_clear(unsigned mask, const float c[4], float d)
     }
     if (mask & GL_DEPTH_BUFFER_BIT) for (int i = 0; i < host_w * host_h; i++) depth[i] = d;
 }
+int pglb_live_texture(struct pgl_tex *t, const struct pin_live_surface_api *api, unsigned radius, uint64_t *serial)
+{
+    (void)t; (void)api; (void)radius; (void)serial;
+    return -1;
+}
 void pglb_tex_update(struct pgl_tex *t, int l, int x, int y, int w, int h) { (void)t; (void)l; (void)x; (void)y; (void)w; (void)h; }
 void pglb_tex_delete(struct pgl_tex *t) { (void)t; }
-void pglb_end_frame(void) { host_frame_done(); }
+void pglb_end_frame(void) { host_frame_done(); pglb_presented = 1; }
 void pglb_finish(void) {}
 void pglb_shutdown(void) { free(host_color); free(depth); host_color = 0; depth = 0; }
 
@@ -175,3 +180,6 @@ void pglb_draw(const struct pgl_state *st, struct pgl_vtx *v, int count)
     if (!host_draw_enabled) return;
     for (int i = 0; i + 2 < count; i += 3) tri(st, &v[i], &v[i + 1], &v[i + 2]);
 }
+
+// the host draws at the full size
+int pglb_render_size(int w, int h) { (void)w; (void)h; return 0; }

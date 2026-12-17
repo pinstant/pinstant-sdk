@@ -16,6 +16,20 @@
       "c": "TEMPLATE_3D_OPENGL",
       "rust": "RUST_TEMPLATE_3D_OPENGL"
     },
+    "gles": {
+      "ready": true,
+      "label": "OpenGL ES (pgl-gles)",
+      "libs": [
+        "pgl-gles"
+      ],
+      "rust_deps": [],
+      "c": null,
+      "c_template": [
+        "gles",
+        "main.c"
+      ],
+      "rust": null
+    },
     "vulkan": {
       "ready": true,
       "note": "Vulkan needs an OS with the Vulkan GPU interface (docs/vulkan.md)",
@@ -114,7 +128,9 @@
         "-I",
         "runtime/libpinshell",
         "-I",
-        "runtime/libpinsys"
+        "runtime/libpinsys",
+        "-I",
+        "runtime/libpinbridge"
       ]
     ],
     "pinui": [
@@ -159,6 +175,24 @@
         "runtime/mbedtls/pin",
         "-DMBEDTLS_CONFIG_FILE=\"mbedtls_config_pin.h\""
       ]
+    ],
+    "pinmm": [
+      [
+        "runtime/libpinmm/*.c"
+      ],
+      [
+        "-O2",
+        "-Wall",
+        "-I",
+        "runtime/libpinmm",
+        "-I",
+        "runtime/libpinsys",
+        "-I",
+        "runtime/mbedtls/include",
+        "-I",
+        "runtime/mbedtls/pin",
+        "-DMBEDTLS_CONFIG_FILE=\"mbedtls_config_pin.h\""
+      ]
     ]
   },
   "LIB_LINK": {
@@ -178,6 +212,15 @@
       "pinhttp",
       "pinsys",
       "mbedtls"
+    ],
+    "pinmm": [
+      "pinmm",
+      "pinhttp",
+      "pinsys",
+      "mbedtls"
+    ],
+    "pgl-gles": [
+      "pgl-gles"
     ]
   }
 }

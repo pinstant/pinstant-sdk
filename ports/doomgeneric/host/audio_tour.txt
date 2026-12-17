@@ -1,0 +1,27 @@
+key 500 28 1
+key 520 28 0
+key 800 28 1
+key 820 28 0
+key 1100 28 1
+key 1120 28 0
+key 1400 28 1
+key 1420 28 0
+key 2000 e0 1
+key 2500 e0 0
+shot 3000 level
+key 3500 e0 1
+key 3800 e0 0
+event 4000 34 0
+event 4500 35 500000
+shot 5000 resumed
+event 5500 36 0
+event 5500 34 0
+event 5750 35 250000
+key 6500 48 1
+key 6520 48 0
+shot 6700 paused
+key 7000 48 1
+key 7020 48 0
+shot 7300 unpaused
+event 8000 32 5000
+end 8500

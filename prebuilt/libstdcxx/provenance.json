@@ -1,0 +1,36 @@
+{
+  "name": "GNU libstdc++ and libgcc (GCC 11.4.0)",
+  "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+  "source": {
+    "distribution": "Ubuntu 22.04 (jammy)",
+    "packages": [
+      "libstdc++-11-dev-arm64-cross",
+      "libgcc-11-dev-arm64-cross"
+    ],
+    "package_version": "11.4.0-1ubuntu1~22.04.3cross1",
+    "target": "aarch64-linux-gnu",
+    "path": "/usr/lib/gcc-cross/aarch64-linux-gnu/11",
+    "headers": "/usr/aarch64-linux-gnu/include/c++/11"
+  },
+  "header_changes": [
+    "aarch64-linux-gnu/bits/c++config.h: _GLIBCXX_HAVE_TLS left undefined",
+    "removed: ext/pb_ds/, parallel/, bits/stdc++.h, bits/extc++.h, bits/stdtr1c++.h"
+  ],
+  "archives": {
+    "libstdc++.a": {
+      "bytes": 6243384,
+      "sha256": "501a9c5a0bf0ca9f93908f8f1a15d82198329af3f4fdf2d7676fab5f0d0f5b23",
+      "zst_sha256": "7e286d8b9edc323268f8399cafdf59d163f24bdeaeac8dfd1b0069b841320dc0"
+    },
+    "libgcc.a": {
+      "bytes": 327910,
+      "sha256": "c7acee22e917336a612f1629c3f3e5a5c412258f48c5f129cf67b84e4e8bd15f",
+      "zst_sha256": "1f28ff9781ff7721b13e9f2a9330262e6db8c009e89c719607ba11507563d2fb"
+    },
+    "libgcc_eh.a": {
+      "bytes": 43196,
+      "sha256": "940b23209c3277c0b399fd79fb6f3aa7cbbb029ea5ef561b82ea16a65375868d",
+      "zst_sha256": "e6b8f3afc92fdc69fe0b70486fc0bf8310d8bfac0f8d7e6ec35fe6ea9aaffc58"
+    }
+  }
+}

@@ -11,6 +11,9 @@
 
 void pui_input_reset(struct pui_input *in) { memset(in, 0, sizeof *in); }
 
+int  (*pui_hook_event)(struct pui_input *in, const struct pin_event *ev);
+void (*pui_hook_frame)(struct pui_input *in);
+
 void pui_input_frame(struct pui_input *in)
 {
     in->nav = 0;
@@ -18,6 +21,7 @@ void pui_input_frame(struct pui_input *in)
     in->ntext = 0;
     in->quit = 0;
     in->changed = 0;
+    if (pui_hook_frame) pui_hook_frame(in);          // the OS keyboard's news sets changed again
 }
 
 int pui_hid_char(int hid, int shift)
@@ -56,6 +60,12 @@ static int stick_bit(int x, int y, int prev)
 }
 
 void pui_input_event(struct pui_input *in, const struct pin_event *ev)
+{
+    if (pui_hook_event && pui_hook_event(in, ev)) { in->changed = 1; return; }   // pinui's own keyboard has the input
+    pui_input_translate(in, ev);
+}
+
+void pui_input_translate(struct pui_input *in, const struct pin_event *ev)
 {
     in->changed = 1;
     switch (ev->type) {
@@ -106,6 +116,10 @@ void pui_input_event(struct pui_input *in, const struct pin_event *ev)
     case PIN_EV_QUIT_REQUEST:
     case PIN_EV_CARD_REMOVED:
         in->quit = 1;
+        return;
+    case PIN_EV_INPUT_FOCUS:
+        in->nav = 0;
+        in->sx = in->sy = in->stick_dir = 0;
         return;
     case PIN_EV_PAUSED: in->paused = 1; return;
     case PIN_EV_RESUMED: in->paused = 0; return;

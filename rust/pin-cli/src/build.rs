@@ -438,7 +438,22 @@ pub fn stage(dir: &Path, proj: &Value, elf: Option<&Path>) -> R<()> {
         fs::copy(sdk.join("LICENSE"), pkg.join("licenses/pinstant-sdk.txt")).map_err(err)?;
         if strings(&proj["build"], "libs")
             .iter()
-            .any(|s| s == "pinhttp")
+            .any(|s| s == "pgl-gles")
+        {
+            fs::copy(
+                sdk.join("runtime/pgl-gles/MESA-LICENSE.rst"),
+                pkg.join("licenses/mesa-gles.txt"),
+            )
+            .map_err(err)?;
+            fs::copy(
+                sdk.join("prebuilt/pgl-gles/debian-gcc-11-copyright.txt"),
+                pkg.join("licenses/libstdc++-gcc-runtime.txt"),
+            )
+            .map_err(err)?;
+        }
+        if strings(&proj["build"], "libs")
+            .iter()
+            .any(|s| s == "pinhttp" || s == "pinmm")
         {
             fs::copy(
                 sdk.join("runtime/mbedtls/LICENSE"),
@@ -617,6 +632,46 @@ fn rust_crate(dir: &Path, b: &Value, verbose: bool) -> R<Vec<PathBuf>> {
     }
     libs.pop().map(|p|vec![p]).ok_or("cargo built no staticlib: set crate-type = [\"staticlib\"] in [lib] of Cargo.toml (docs/rust.md)".into())
 }
+// Use the exact same hash-pinned static archive as the Python tool.
+fn ensure_gles(sdk: &Path) -> R<()> {
+    use std::io::{Read, Write};
+    let base = sdk.join("prebuilt/pgl-gles");
+    let prov: Value = serde_json::from_slice(&fs::read(base.join("provenance.json")).map_err(err)?)
+        .map_err(err)?;
+    let lib = &prov["library"];
+    let expected = lib["sha256"].as_str().ok_or("missing GLES hash")?;
+    let size = lib["bytes"].as_u64().ok_or("missing GLES size")?;
+    let dir = sdk.join("lib/aarch64");
+    let archive = dir.join("libpgl-gles.a");
+    if archive.is_file()
+        && crate::util::sha256_file(&archive.to_string_lossy()).map_err(err)? == expected
+    {
+        return Ok(());
+    }
+    let zst = fs::read(base.join("aarch64/libpgl-gles.a.zst")).map_err(err)?;
+    if crate::util::sha256_hex(&zst)
+        != lib["zst_sha256"]
+            .as_str()
+            .ok_or("missing GLES compressed hash")?
+    {
+        return Err("bad GLES archive hash, restore prebuilt/pgl-gles".into());
+    }
+    let mut data = Vec::new();
+    zstd::stream::read::Decoder::new(&zst[..])
+        .map_err(err)?
+        .take(size.saturating_add(1))
+        .read_to_end(&mut data)
+        .map_err(err)?;
+    if data.len() as u64 != size || crate::util::sha256_hex(&data) != expected {
+        return Err("bad GLES library hash, restore prebuilt/pgl-gles".into());
+    }
+    fs::create_dir_all(&dir).map_err(err)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&dir).map_err(err)?;
+    tmp.write_all(&data).map_err(err)?;
+    tmp.persist(archive).map_err(err)?;
+    println!("  unpack lib/aarch64/libpgl-gles.a");
+    Ok(())
+}
 pub fn project(
     dir: &Path,
     art: Option<&str>,
@@ -751,9 +806,20 @@ pub fn project(
     };
     libraries.extend(dep_built.iter().map(|b| b.archive.clone()));
     let requested = strings(b, "libs");
+    if requested.iter().any(|s| s == "pgl-gles") {
+        if requested.iter().any(|s| s == "pgl" || s == "pinvulkan") {
+            return Err(
+                "choose one graphics library: pgl-gles cannot be linked with pgl or pinvulkan"
+                    .into(),
+            );
+        }
+        ensure_gles(&sdk)?;
+    }
     let definitions = project::templates();
     let mut linked: Vec<String> = vec![];
-    for name in ["pinui", "pinshell", "pinhttp", "pinsys", "pgl"] {
+    for name in [
+        "pinui", "pinshell", "pinmm", "pinhttp", "pinsys", "pgl", "pgl-gles",
+    ] {
         if requested.iter().any(|s| s == name) {
             for lib in definitions["LIB_LINK"][name].as_array().unwrap() {
                 let lib = lib.as_str().unwrap().to_string();
@@ -770,7 +836,7 @@ pub fn project(
         .collect();
     if !unknown.is_empty() {
         return Err(format!(
-            "build.libs: unknown SDK libraries {} (known: pgl, pinhttp, pinshell, pinsys, pinui)",
+            "build.libs: unknown SDK libraries {} (known: pgl, pgl-gles, pinhttp, pinmm, pinshell, pinsys, pinui)",
             crate::pyjson::pyrepr(&json!(unknown))
         ));
     }

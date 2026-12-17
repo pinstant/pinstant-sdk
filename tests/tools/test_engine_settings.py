@@ -66,3 +66,28 @@ def test_only_engines_have_settings():
     assert any('only for "type": "engine"' in e for e in pinpkg.validate_manifest(m, None))
     m = {'id': 'org.ci.engine', 'title': 'E', 'version': 1, 'type': 'engine', 'settings': [{'id': 'x'}]}
     assert any('settings[0]' in e for e in pinpkg.validate_manifest(m, None))
+
+
+def test_dynamic_resolution():
+    def dr(v, typ='game', settings=None, engine_run=False):
+        m = {'dynamic_resolution': v}
+        if settings is not None:
+            m['settings'] = settings
+        return pinpkg.validate_dynamic_resolution(m, typ, engine_run)
+    assert dr(True) == [] and dr({}) == [] and dr({'default': True, 'min': 60}, 'engine') == []
+    assert dr({'default': False, 'min': 25}) == [] and dr({'min': 100}) == []
+    assert dr(False) and dr('on') and dr({'min': 33}) and dr({'min': 20}) and dr({'default': 'yes'}) and dr({'x': 1})
+    assert dr(True, 'app') and dr(True, 'game', engine_run=True)          # an engine-run game uses its engine's
+    six = [{'id': f's{k}', 'label': 'S', 'type': 'toggle'} for k in range(6)]
+    assert dr(True, 'engine', six) == [] and dr(True, 'engine', six + [{'id': 's6', 'label': 'S', 'type': 'toggle'}])
+    assert dr(True, 'engine', [{'id': 'dynres', 'label': 'D', 'type': 'toggle'}])
+
+
+def test_duo_capability_belongs_to_the_executable():
+    def errors(**m):
+        return [e for e in pinpkg.validate_manifest(m) if '"duo"' in e]
+    assert not errors(duo=True)
+    assert not errors(type='engine', duo=True)
+    assert errors(type='app', duo=True)
+    assert errors(type='game', requires={'format': 'doom-wad'}, duo=True)
+    assert errors(type='engine', duo='true')

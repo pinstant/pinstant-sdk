@@ -16,44 +16,34 @@
 //      Timer functions.
 //
 
+#include "SDL.h"
+
 #include "i_timer.h"
+#include "m_fixed.h" // [crispy]
 #include "doomtype.h"
-
-#include "doomgeneric.h"
-
-#include <stdarg.h>
-
-//#include <sys/time.h>
-//#include <unistd.h>
-
 
 //
 // I_GetTime
 // returns time in 1/35th second tics
 //
 
-static uint32_t basetime = 0;
-
-
-int I_GetTicks(void)
-{
-	return DG_GetTicksMs();
-}
+static Uint32 basetime = 0;
+static uint64_t basecounter = 0; // [crispy]
+static uint64_t basefreq = 0; // [crispy]
 
 int  I_GetTime (void)
 {
-    uint32_t ticks;
+    Uint32 ticks;
 
-    ticks = I_GetTicks();
+    ticks = SDL_GetTicks();
 
     if (basetime == 0)
         basetime = ticks;
 
     ticks -= basetime;
 
-    return (ticks * TICRATE) / 1000;
+    return (ticks * TICRATE) / 1000;    
 }
-
 
 //
 // Same as I_GetTime, but returns time in milliseconds
@@ -61,9 +51,9 @@ int  I_GetTime (void)
 
 int I_GetTimeMS(void)
 {
-    uint32_t ticks;
+    Uint32 ticks;
 
-    ticks = I_GetTicks();
+    ticks = SDL_GetTicks();
 
     if (basetime == 0)
         basetime = ticks;
@@ -71,19 +61,30 @@ int I_GetTimeMS(void)
     return ticks - basetime;
 }
 
+// [crispy] Get time in microseconds
+
+uint64_t I_GetTimeUS(void)
+{
+    uint64_t counter;
+
+    counter = SDL_GetPerformanceCounter();
+
+    if (basecounter == 0)
+        basecounter = counter;
+
+    return ((counter - basecounter) * 1000000ull) / basefreq;
+}
+
 // Sleep for a specified number of ms
 
 void I_Sleep(int ms)
 {
-    //SDL_Delay(ms);
-    //usleep (ms * 1000);
-
-	DG_SleepMs(ms);
+    SDL_Delay(ms);
 }
 
 void I_WaitVBL(int count)
 {
-    //I_Sleep((count * 1000) / 70);
+    I_Sleep((count * 1000) / 70);
 }
 
 
@@ -91,6 +92,16 @@ void I_InitTimer(void)
 {
     // initialize timer
 
-    //SDL_Init(SDL_INIT_TIMER);
+    SDL_SetHint(SDL_HINT_WINDOWS_DISABLE_THREAD_NAMING, "1");
+
+    SDL_Init(SDL_INIT_TIMER);
+
+    basefreq = SDL_GetPerformanceFrequency(); // [crispy]
 }
 
+// [crispy]
+
+fixed_t I_GetFracRealTime(void)
+{
+    return (int64_t)I_GetTimeMS() * TICRATE % 1000 * FRACUNIT / 1000;
+}

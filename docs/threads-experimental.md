@@ -10,6 +10,99 @@ sizeof(struct pin_threads_api)), casting the result to that table type. Validate
 major, minor and size. PTH1 (0x50544831) is an extension-discovery namespace, not
 an ELF ABI major. ELF notes still declare ordinary v1; its table is unchanged.
 
+## Every program can have workers
+
+Games, the dashboard, screensavers and modal apps, and microapps in front can
+all have workers at the same time. Each program has its own set, and the API
+is unchanged.
+
+- **Your workers are yours.** You can only join, wake or wait on your own
+  workers and words. Another program's activity never wakes, pauses or stops
+  yours.
+- **Limits.** `query` reports `max_workers` as 12: the most one program may
+  have. The console has 16 contexts in all, shared between programs, so
+  `create` can return `PIN_E_BUSY` sooner when other programs hold many.
+  `context_index` still returns 1..16 for workers (a console-wide slot).
+- **Pause is per program.** During a system pause only your workers park,
+  at their next checkpoint. They must reach a checkpoint within 2 s.
+  The mini-dash keeps game and engine workers running. If a game opts into
+  pausing simulation, it must communicate that decision to its workers.
+- **Under the dashboard.** A game that keeps running under the dashboard
+  keeps its workers running, and its main context can still create and join
+  them during its slices. RAM freeze and snapshot suspend remain refused
+  while you have live workers.
+- **Exit.** Quitting cancels and retires only your workers.
+- **Suspend: quiesce, then freeze.** A program with live workers can be
+  suspended (frozen in RAM, or snapshotted to the card) only if it opted in
+  with `pin_threads_quiesce(t, 1)` (it returns 1 when the console supports
+  it: `PIN_THREAD_QUIESCE` in `query`'s flags). Without the opt-in, Suspend
+  is not offered for it, as before.
+  - **On `PIN_EV_SUSPENDING`:** flush your saves, then stop and join every
+    worker, and finish any `main_call` and loading job. You have about two
+    seconds. Once none is left the console freezes you after your next frame.
+  - **The worker set goes with the freeze.** Main TLS, the shared-core
+    request and the opt-in itself are back to their defaults.
+  - **On `PIN_EV_RESUMED`** (from RAM, or from the card after a reboot): opt
+    in again, ask for the shared core again, set main TLS again if you use
+    it, and restart your workers.
+  - **Workers still alive at the deadline:** the suspend is called off, the
+    console logs it, and `PIN_EV_RESUMED` arrives at once. Restart what you
+    stopped and carry on.
+- **Background microapps** (resident ticks) still get `PIN_E_ACCES`.
+
+## Worker cores, and asking for the shared core
+
+A console has four cores:
+- one runs the system's own chores;
+- one runs your main context;
+- one (core 2) runs every program's workers;
+- the last (core 3) is shared: the dashboard runs there, and so can your
+  workers if you ask.
+
+| | Where workers go | `pin_sys_info.cpu_count` |
+|---|---|---|
+| Default | the worker core | 2 |
+| After `pin_threads_shared_core(t, 1)` returned 2 | the worker core, spilling onto the shared core while the worker core is busy | 3 |
+
+```c
+const struct pin_threads_api *t = pin_threads_get(pin_boot_info());
+int cores = pin_threads_shared_core(t, 1);   /* 2 = both, 1 = the worker core only */
+```
+
+- Call it from the main context, **before starting Vulkan or the C thread
+  library**: they read `cpu_count` when they start.
+- It never fails and needs no version check. It returns 1 when the shared
+  core is not granted (a console without threads; a call from a worker),
+  and your program runs the same with fewer cores.
+- `pin_threads_shared_core(t, 0)` gives it back. The request ends with the
+  program.
+- The libraries just follow it: the Vulkan runtime and `pin_thread_libc`
+  create their workers through the same table, so one call by the game
+  covers them. Nothing goes in `pin.json`.
+
+What sharing means. The worker core runs every program's workers in this
+order:
+1. the program in front;
+2. a game running under the dashboard;
+3. the rest.
+
+A worker that has waited 20 ms runs next whatever its order, so yours slow
+down but never stop. The shared core lends itself only while the dashboard is
+not on it, so your workers never delay the dashboard's frames. Do not put
+work on a worker that the picture or the sound cannot wait for.
+
+Older consoles. A kernel from before this request (OS 5 and earlier)
+spreads every program's workers over both cores without being asked;
+`pin_threads_shared_core` sees that the kernel does not offer the request
+(`PIN_THREAD_CORE_REQUEST` missing from `query`'s flags), sends nothing and
+returns 2. A package built with an older SDK that never asks keeps working
+on a new console with its workers on one core. `sdk_min` does not need to
+change for this call.
+
+On the wire it is not a new table entry: it is a `create` whose
+descriptor has `PIN_THREAD_DESC_CORES | n` in `flags` and no thread; the
+number granted comes back through `handle`.
+
 Minor 5 appends worker-only `gpu_wait(fence, timeout_us)` and the
 `PIN_THREAD_GPU_WAIT` capability. It cooperatively sleeps until the owner's
 fence completes, times out, or a lifecycle request intervenes. Zero timeout
@@ -28,7 +121,7 @@ older table.
 Minor 1 appends clock_us at byte 96. The minor-0 prefix remains unchanged. The
 clock is raw monotonic microseconds, safe on workers, independent of the app's
 pause offset. Capabilities now report PIN_THREAD_MULTIPLEXED and up to 16 logical
-worker contexts sharing the two available worker cores, rather than requiring
+worker contexts sharing the worker cores (see above), rather than requiring
 one physical core per context. Cooperative scheduling and explicit TLS remain
 explicit capability flags.
 
@@ -71,11 +164,15 @@ waits conservatively yield spurious notifications. Reinitialize an unused object
 to regain sleeping behavior. Never reset or free a live synchronization object.
 The helpers use no libc, global errno, or ordinary ABI calls and compile as C/C++.
 
-Home/overlay and watcher pause waits for current-generation acknowledgments.
-Blocked contexts wake for pause, resume and cancellation. Quit/force-close waits
-for all workers to retire before reclaiming memory. Missing checkpoints after
-two seconds or worker faults still trigger emergency reset. Snapshot and dashboard
-suspension remain refused for a thread session until teardown. These are current
+A blocking overlay or watcher pause waits for current-generation acknowledgments
+from that program's workers only. Blocked contexts wake for pause, resume and
+cancellation. Quit/force-close waits for the program's workers to retire before
+reclaiming memory. Missing checkpoints after two seconds or worker faults still
+trigger emergency reset. A worker that runs a second without yielding is logged
+(there is no preemption). Snapshot and RAM-freeze suspension are refused for a
+thread session unless the program opted in to quiescing (see "Every program
+can have workers" above); a game can also keep running under the dashboard,
+workers included. These are current
 limits, not assertions of production fault containment or suspend support.
 
 PTH1 minor 3 appends main_call at byte 112 (table size 120). A worker can request

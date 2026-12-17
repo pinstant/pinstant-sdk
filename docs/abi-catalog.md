@@ -157,3 +157,4 @@ Do not reorder the table. See [versioning](versioning.md).
 | 148 | 1200 | `int (*storage_migration_status)(struct pin_storage_migration *out);` |
 | 149 | 1208 | `int (*audio_group_set)(uint32_t group, uint32_t op, int32_t value, uint32_t ramp_ms);` |
 | 150 | 1216 | `int (*input_player)(uint32_t player, struct pin_player_state *out);` |
+| 151 | 1224 | `int (*audio_viz_read)(struct pin_audio_viz *out);` |

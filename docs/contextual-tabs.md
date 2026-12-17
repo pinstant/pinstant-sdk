@@ -37,7 +37,10 @@ before carrying out actions. `clear()` removes the tab; owner teardown does too.
 
 ## Session keepalive (opt-in)
 
-By default the parent still pauses cooperatively while any mini-dash page is open.
+Games and engines keep running on every mini-dash page without a tab flag.
+They receive `PIN_EV_INPUT_FOCUS` and can [opt into a simulation pause](input.md#choosing-whether-to-pause-gameplay).
+
+Other foreground apps normally pause cooperatively when the mini-dash opens.
 Only applications that need ongoing work, such as a streaming client, should set
 `PIN_CONTEXT_TAB_F_LIVE`. While this flag is registered the kernel performs one
 system-overlay iteration per ordinary yield/present call and returns, retaining

@@ -8,6 +8,14 @@
 #include <pinstant/pin_auto_update.h>
 #include <pinstant/pin_shell.h>
 #include "../../../runtime/libpinshell/shell_auto.c"
+/* The disposable host has no worker pool or transfer UI. */
+void pin_shell_work_stop(void) {}
+void ps_xfer(uint32_t id, uint32_t kind, uint32_t state, uint32_t flags,
+             uint64_t done, uint64_t total, const char *title, const char *detail)
+{
+    (void)id; (void)kind; (void)state; (void)flags;
+    (void)done; (void)total; (void)title; (void)detail;
+}
 static const char *target_id="test.auto";
 static const char *store_id="test-store";
 static uint64_t tick;static char server_url[128];static int manual,suspended,online=1,origin_gone,origin_reads;
@@ -40,7 +48,8 @@ static long send_socket(void*c,int h,const void*p,size_t n){(void)c;long r=send(
 static long recv_socket(void*c,int h,void*p,size_t n){(void)c;long r=recv(h,p,n,0);return !r?HTTP_T_EOF:(r<0&&(errno==EAGAIN||errno==EWOULDBLOCK)?0:r);}
 static void close_socket(void*c,int h,int abort){(void)c;(void)abort;close(h);}
 static uint32_t now_socket(void*c){(void)c;return (uint32_t)tick;}
-static int snapshot_list(struct pin_suspend_entry *out,uint32_t max,uint32_t first){(void)first;if(!strcmp(mode,"disk-suspended")){assert(max);strcpy(out[0].id,target_id);return 1;}return 0;}
+static int snapshot_reads;
+static int snapshot_list(struct pin_suspend_entry *out,uint32_t max,uint32_t first){(void)first;snapshot_reads++;if(!strcmp(mode,"disk-suspended")||(!strcmp(mode,"suspend-at-commit")&&snapshot_reads>1)){assert(max);strcpy(out[0].id,target_id);return 1;}return 0;}
 int main(int argc,char **argv)
 {
  assert(argc==5);if(getenv("PIN_TEST_APP_ID"))target_id=getenv("PIN_TEST_APP_ID");if(getenv("PIN_TEST_STORE_ID"))store_id=getenv("PIN_TEST_STORE_ID");snprintf(root,sizeof root,"%s",argv[1]);mode=argv[2];origin_gone=!strcmp(mode,"changed-origin");snprintf(server_url,sizeof server_url,"%s",argv[3]);int expected=atoi(argv[4]);
@@ -67,6 +76,8 @@ int main(int argc,char **argv)
     usleep(1000);
  }
  if(!strncmp(mode,"launch-",7)||!strcmp(mode,"manual"))assert(paused&&returned&&paused_state);
- if(!strcmp(mode,"success"))assert(origin_reads==2);
+ if(!strcmp(mode,"success"))assert(origin_reads==2&&snapshot_reads==2);
+ if(!strcmp(mode,"no-newer")||!strcmp(mode,"other-channel"))assert(!snapshot_reads);
+ if(!strcmp(mode,"suspend-at-commit"))assert(snapshot_reads==2);
  pin_shell_auto_games_pause();recover();http_close_idle();if(!strcmp(target_id,"test.auto"))finish(expected);else{assert(pinsys_installed_version(target_id)==expected);for(int i=0;i<64;i++)assert(handles[i].fd==-1&&!handles[i].dir);printf("%s: real public pair installed v%d PASS\n",mode,expected);}return 0;
 }

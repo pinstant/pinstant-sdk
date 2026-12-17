@@ -1,8 +1,14 @@
 /*
- * pin_input.h - input helpers (libpin): keyboard state, edges, quit request.
- * Key codes are USB HID usages (keyboard page 0x07), the same numbers the
- * kernel reports in pin_event.code. Home (0x4A) is reserved by the OS (it
- * opens the system overlay) and is never delivered to apps.
+ * pin_input.h - THE input API (libpin): keys, text, pads, players, quit.
+ * Games, engines and apps read the keyboard and pads only through this
+ * header (OS 7.2): libpin asks the ABI, which hands over OS-processed input.
+ * The ABI's own input entries (event_poll, input_keys, input_pad) are
+ * libpin's; using them directly warns (pin_abi.h, PIN_ALLOW_DIRECT_INPUT).
+ * Key codes are USB HID usages (keyboard page 0x07): key POSITIONS, the
+ * same numbers the kernel reports in pin_event.code. For characters under
+ * the player's keyboard layout use the text calls below. The OS keys never
+ * arrive: Home (0x4A), Mute / Volume (0x7F..0x81), the media keys
+ * (0xE8..) and the pad's Guide button.
  *
  * Typical loop:
  *     while (!pin_quit_requested()) {
@@ -92,7 +98,13 @@ int  pin_key_down(int hid);         /* held now */
 int  pin_key_pressed(int hid);      /* went down since the previous pin_input_update() */
 int  pin_key_released(int hid);     /* went up since the previous pin_input_update() */
 int  pin_quit_requested(void);      /* Quit chosen in the overlay / card removed: save and return from pin_main */
-int  pin_paused(void);              /* between PIN_EV_PAUSED and PIN_EV_RESUMED (overlay open) */
+/* Games and engines run through the mini-dash by default. Call with 1 to
+ * have pin_paused() include the time the mini-dash owns input. Call with 0
+ * to turn that off. Changes apply immediately to the last processed event.
+ * Check on the main thread after pumping input. Skip simulation only, keep
+ * presenting and handling lifecycle requests. Workers keep running. */
+void pin_set_pause_on_minidash(int enabled);
+int  pin_paused(void);              /* system pause or opted-in mini-dash pause */
 
 /* Raw events instead of (or as well as) the state above. Returns 1 and fills
  * *ev for each queued event, 0 when none are left. Events read here are
@@ -115,8 +127,36 @@ int  pin_pad_get(int slot, struct pin_pad_state *out);
  * PIN_E_NOSYS on older kernels (track it yourself there). */
 int  pin_input_last_device(int *pad_kind);
 
-/* Translate a key to ASCII (US layout) using shift; 0 if none. */
+/* Translate a key to ASCII (US layout) using shift; 0 if none. For typed
+ * text prefer pin_text_next(): it follows the keyboard's layout. */
 int  pin_key_to_ascii(int hid, int shift);
+
+/* ---- text (OS 7.2): characters as typed, under the keyboard's layout ----
+ * The first call turns text events on for this program; the characters of
+ * every key press from then on (repeats included; not Ctrl / Alt / GUI
+ * chords, not control keys: read Enter / Backspace / arrows as keys) are
+ * queued by pin_input_update() / pin_input_poll(). Returns the next Unicode
+ * code point, or 0 when none is queued. PIN_E_NOSYS on older kernels: there
+ * fall back to pin_key_to_ascii(). */
+int  pin_text_next(void);
+/* Turn text events on (1) or off (0) explicitly; pin_text_next does it. */
+int  pin_text_enable(int on);
+
+/* ---- pad deadzone (OS 7.2) ----
+ * The OS applies a deadzone to this program's pad axes (events,
+ * pin_pad_axis, pin_pad_get) and rescales past it, so a resting stick reads
+ * 0: stick / trigger 1..30000, 0 = defaults (8000 / 2000), -1 = off (raw,
+ * as before). PIN_E_NOSYS on older kernels (axes stay raw). */
+int  pin_pad_deadzone(int stick, int trigger);
+
+/* Re-read the held keys from the kernel (input_keys) and correct libpin's
+ * copy: a key whose release was lost (event queue full) stops being held.
+ * Edges are not made up. 0, or PIN_E_NOSYS. */
+int  pin_input_resync(void);
+/* The kernel's own held-key bitmap (bit u = HID usage u, OS keys never
+ * set), without touching libpin's copy: for a shell that checks the two
+ * agree. 0, or PIN_E_NOSYS. */
+int  pin_input_keys_held(uint8_t state[32]);
 
 /* Optional callback for every event pin_input_update() drains. */
 extern void (*pin_input_event_hook)(const struct pin_event *ev);

@@ -139,7 +139,8 @@ int  http_request(http_req *r);   // HTTP_OK = started (on_done follows), else H
 void http_cancel(http_req *r);    // stop without calling on_done
 int  http_poll(void);             // drive everything; returns the number of running requests
 void http_close_idle(void);       // drop kept-alive connections
-void http_close_idle_transport(const struct http_transport *t);   // ... of one transport
+void http_close_idle_transport(const struct http_transport *t);   // ... of one transport; call it
+                                                                   // before freeing t (no request may still use t)
 
 // ---- other schemes ----
 // A program can route one more URL scheme ("name://rest") to its own code

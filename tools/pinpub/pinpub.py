@@ -35,6 +35,9 @@ SPDX-License-Identifier: MIT
 Copyright (c) 2026 The Pinstant SDK authors
 """
 import argparse
+import tempfile
+import secrets
+import shutil
 import json
 import mimetypes
 import os
@@ -325,13 +328,37 @@ def cmd_publish(cfg, a):
     if not a.json:
         print(f"uploading {p.name} ({p.stat().st_size} bytes) as {gid}; the server validates it and builds "
               "the delta from the previous version...", file=sys.stderr)
-    with open(p, "rb") as f:
-        r = request(cfg, "POST", f"/api/v1/publish/games/{urllib.parse.quote(gid)}/versions?channel={ch}", body=f,
-                    headers={"Content-Type": "application/octet-stream"}, length=p.stat().st_size,
-                    timeout=a.timeout)
+    base = f"/api/v1/publish/games/{urllib.parse.quote(gid)}"
+    if a.variant:
+        alt = Path(a.variant)
+        _refuse_preview(alt)
+        first, second = _package_manifest(p), _package_manifest(alt)
+        if (not first or not second or first.get("profile")!="pi400" or second.get("profile")!="r40"
+                or any(first.get(k)!=second.get(k) for k in ("id","version","creator"))):
+            raise Fail(EXIT_USAGE, "need matching Pi 400 and R40 packages (install zstandard to inspect them)")
+        boundary = secrets.token_hex(24)
+        with tempfile.TemporaryFile() as body:
+            for field,path in (("package",p),("r40",alt)):
+                body.write((f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+                            f'filename="{field}.tar.zst"\r\nContent-Type: application/octet-stream\r\n\r\n').encode())
+                with path.open('rb') as src:
+                    shutil.copyfileobj(src,body)
+                body.write(b'\r\n')
+            body.write(f'--{boundary}--\r\n'.encode())
+            length=body.tell()
+            body.seek(0)
+            r=request(cfg,"POST",f"{base}/profile-versions?channel={ch}",body=body,length=length,
+                      headers={"Content-Type":"multipart/form-data; boundary="+boundary},timeout=a.timeout)
+    else:
+        with open(p, "rb") as f:
+            r = request(cfg, "POST", f"{base}/versions?channel={ch}", body=f,
+                        headers={"Content-Type": "application/octet-stream"}, length=p.stat().st_size,
+                        timeout=a.timeout)
     lines = [f"{r['id']} version {r['version']} ({r.get('version_name', '')}): {r.get('status', 'published')}"
              f", channel {r.get('channel', ch)}",
              f"  full:  {r['full']['url']}  {r['full']['size']} bytes  sha256 {r['full']['sha256']}"]
+    for key,item in r.get("variants",{}).items():
+        lines.append(f"  {key}:  {item['url']}  {item['size']} bytes  sha256 {item['sha256']}")
     if r.get("delta"):
         d = r["delta"]
         lines.append(f"  delta: {d['from']} -> {d['to']}  {d['size']} bytes  (verified on the server)")
@@ -478,6 +505,7 @@ def main(argv=None):
 
     s = sub.add_parser("publish", help="upload a full package (<id>-<version>.tar.zst)")
     s.add_argument("package")
+    s.add_argument("--variant", help="matching R40 package for the same release")
     s.add_argument("--id", help="game id (default: from the manifest or file name)")
     s.add_argument("--timeout", type=int, default=3600)
     s.add_argument("--channel", choices=["dev", "release", "stable"], default="dev",

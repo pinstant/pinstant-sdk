@@ -54,6 +54,8 @@ struct manifest {
     char *raw; size_t raw_len;
     char id[65];
     int version;
+    int shell;
+    char entry[256];
     struct mfile *files;
     int nfiles;
 };
@@ -80,6 +82,10 @@ static int manifest_parse(struct manifest *m, char *raw, size_t len)
         json_get_int(raw, t, n, 0, "version", &v) < 0 || v < 1 || v > INT32_MAX)
         goto out;
     m->version = (int)v;
+    char type[32] = "";
+    json_get_str(raw, t, n, 0, "type", type, sizeof type);
+    m->shell = !strcmp(type, "shell");
+    json_get_str(raw, t, n, 0, "entry", m->entry, sizeof m->entry);
     int fa = json_obj_get(raw, t, n, 0, "files");
     if (fa < 0) goto out;
     int cnt = t[fa].size;
@@ -153,7 +159,9 @@ static int unpack_file(const char *pkg, struct unpack *u)
     ZSTD_DStream *z = ZSTD_createDStream();
     if (!z) { A->fs_close(fd); return PIN_E_NOMEM; }
     ZSTD_DCtx_setParameter(z, ZSTD_d_windowLogMax, 31);
-    size_t inc = ZSTD_DStreamInSize(), outc = ZSTD_DStreamOutSize();
+    // Small steps (see wwrite): 32 KB reads, 32 KB of output per call; zstd
+    // takes input in any size and keeps its own window.
+    size_t inc = 32u << 10, outc = 32u << 10;
     uint8_t *in = malloc(inc), *out = malloc(outc);
     int r = 0, tr = TAR_OK;
     if (!in || !out) { r = PIN_E_NOMEM; goto done; }
@@ -187,25 +195,43 @@ done:
 // ------------------------------------------------------------ file writer with sha
 struct wfile { int fd; sha256_ctx sha; uint64_t n; };
 
-static int wopen(struct wfile *w, const char *path)
+static int wopen_at(struct wfile *w, uint32_t root, const char *path)
 {
-    pinsys_card_mkdirs(path);
-    w->fd = A->fs_open(PIN_ROOT_CARD, path, PIN_O_WRITE | PIN_O_CREATE | PIN_O_TRUNC);
+    int r = pinsys_mkdirs(root, path);
+    if (r < 0) return w->fd = r;
+    w->fd = A->fs_open(root, path, PIN_O_WRITE | PIN_O_CREATE | PIN_O_TRUNC);
     sha256_init(&w->sha);
     w->n = 0;
     return w->fd < 0 ? w->fd : 0;
 }
-static int wwrite(struct wfile *w, const void *p, size_t n)
+static int wopen(struct wfile *w, const char *path) { return wopen_at(w, PIN_ROOT_CARD, path); }
+// Card writes go straight to the SD card (FatFs has no write cache), at a few
+// MB/s: a 128 KB block held the shell for 30-60 ms (more with the fs lock
+// contended), so an install's unpack showed 3-20 fps. Pieces of WCHUNK, with
+// the busy hook between them, keep each step to a few ms.
+#define WCHUNK (16u << 10)
+static int wwrite_chunks(struct wfile *w, const void *p, size_t n, int busy_hook)
 {
-    sha256_update(&w->sha, p, n);
     w->n += n;
     size_t done = 0;
     while (done < n) {
-        int64_t k = A->fs_write(w->fd, (const uint8_t *)p + done, n - done);
-        if (k <= 0) return k < 0 ? (int)k : PIN_E_IO;
-        done += (size_t)k;
+        size_t piece = n - done < WCHUNK ? n - done : WCHUNK;
+        const uint8_t *b = (const uint8_t *)p + done;
+        sha256_update(&w->sha, b, piece);
+        size_t put = 0;
+        while (put < piece) {
+            int64_t k = A->fs_write(w->fd, b + put, piece - put);
+            if (k <= 0) return k < 0 ? (int)k : PIN_E_IO;
+            put += (size_t)k;
+        }
+        done += piece;
+        if (busy_hook) pinsys_busy();
     }
     return 0;
+}
+static int wwrite(struct wfile *w, const void *p, size_t n)
+{
+    return wwrite_chunks(w, p, n, 1);
 }
 static int wclose(struct wfile *w, char hex[65])
 {
@@ -246,6 +272,7 @@ struct full {
     struct unpack u;
     struct manifest m;
     int have_manifest;
+    const char *shell_sha;
     char *mbuf; size_t mlen;
     char stage[100];
     struct mfile *cur;
@@ -280,20 +307,24 @@ static int full_entry(void *ctx, const char *path, uint64_t size, int type)
     }
     char p[400];
     snprintf(p, sizeof p, "%s/%s", f->stage, path);
-    if (wopen(&f->w, p) < 0) { f->u.err = pinsys_fail(f->w.fd, "cannot write %s", p); return -1; }
+    if (wopen_at(&f->w, f->shell_sha ? PIN_ROOT_SYSTEM : PIN_ROOT_CARD, p) < 0) { f->u.err = pinsys_fail(f->w.fd, "cannot write %s", p); return -1; }
+    return 0;
+}
+
+static int full_write(void *ctx, const void *d, size_t n, int busy_hook)
+{
+    struct full *f = ctx;
+    if (!f->have_manifest) { memcpy(f->mbuf + f->mlen, d, n); f->mlen += n; return 0; }
+    if (!f->cur) return 0;
+    int r = wwrite_chunks(&f->w, d, n, busy_hook);
+    if (r) { f->u.err = pinsys_fail(r, "write error (card full?)"); return -1; }
     return 0;
 }
 
 static int full_data(void *ctx, const void *d, size_t n)
 {
-    struct full *f = ctx;
-    if (!f->have_manifest) { memcpy(f->mbuf + f->mlen, d, n); f->mlen += n; return 0; }
-    if (!f->cur) return 0;
-    int r = wwrite(&f->w, d, n);
-    if (r) { f->u.err = pinsys_fail(r, "write error (card full?)"); return -1; }
-    return 0;
+    return full_write(ctx, d, n, 1);
 }
-
 static int full_end(void *ctx)
 {
     struct full *f = ctx;
@@ -302,6 +333,21 @@ static int full_end(void *ctx)
         int r = manifest_parse(&f->m, f->mbuf, f->mlen);
         f->mbuf = 0;
         if (r) { f->u.err = pinsys_fail(PINSYS_E_FORMAT, "package: bad manifest.json"); return -1; }
+        if (f->shell_sha) {
+            if (!f->m.shell || strcmp(f->m.id, f->expected_id) || f->m.version != f->expected_to ||
+                !pinsys_path_ok(f->m.entry) || !manifest_find(&f->m, f->m.entry)) {
+                f->u.err = pinsys_fail(PINSYS_E_VERIFY, "Dashboard identity or entry mismatch");
+                return -1;
+            }
+            snprintf(f->stage, sizeof f->stage, "shells/%s/%d.new", f->m.id, f->m.version);
+            pinsys_rmtree(PIN_ROOT_SYSTEM, f->stage);
+            f->have_manifest = 1;
+            return 0;
+        }
+        if (f->m.shell) {
+            f->u.err = pinsys_fail(PINSYS_E_VERIFY, "Install dashboards from the system Store");
+            return -1;
+        }
         if (f->expected_id[0] && (strcmp(f->m.id,f->expected_id) || f->m.version!=f->expected_to ||
             f->expected_to<=f->expected_from || sideload_policy(f))) {
             f->u.err = pinsys_fail(PINSYS_E_VERIFY,"The selected update no longer matches the local app or its permissions");
@@ -344,11 +390,12 @@ static int full_end(void *ctx)
 }
 
 static int install_package(const char *pkg,uint32_t flags,char *id_out,volatile int *progress,
-                           const char *expected_id,int from,int to)
+                           const char *expected_id,int from,int to,const char *shell_sha)
 {
     struct full *f = calloc(1, sizeof *f);
     if (!f) return PIN_E_NOMEM;
     f->flags = flags;
+    f->shell_sha = shell_sha;
     if(expected_id){snprintf(f->expected_id,sizeof f->expected_id,"%s",expected_id);f->expected_from=from;f->expected_to=to;}
     f->w.fd = -1;
     f->u.progress = progress;
@@ -362,6 +409,30 @@ static int install_package(const char *pkg,uint32_t flags,char *id_out,volatile 
     for (int i = 0; !r && i < f->m.nfiles; i++)
         if (!f->m.files[i].seen) r = pinsys_fail(PINSYS_E_FORMAT, "package: %s missing", f->m.files[i].path);
     if (!r && f->expected_id[0] && sideload_entry_ok(f)) r=pinsys_fail(PINSYS_E_CONSOLE,"Update executable needs a compatible console");
+    if (shell_sha) {
+        // Publish a new version by directory rename only after every member,
+        // including the ELF, has passed verification. Activation is separate.
+        if (!r) {
+            char path[128], dest[112], origin[160], js[360], escaped[264];
+            struct pin_stat st;
+            snprintf(dest, sizeof dest, "shells/%s/%d", f->m.id, to);
+            snprintf(path, sizeof path, "%s/manifest.json", f->stage);
+            snprintf(origin, sizeof origin, "%s.origin", dest);
+            json_escape(escaped, sizeof escaped, pinsys_store_url(0));
+            int n = snprintf(js, sizeof js, "{\"store\":%s,\"sha256\":\"%s\"}\n", escaped, shell_sha);
+            if (A->fs_stat(PIN_ROOT_SYSTEM, dest, &st) >= 0)
+                r = pinsys_fail(PINSYS_E_CONFLICT, "This dashboard version is already installed");
+            else if (n < 0 || n >= (int)sizeof js) r = PIN_E_INVAL;
+            else r = pinsys_write_file(PIN_ROOT_SYSTEM, path, f->m.raw, f->m.raw_len);
+            if (!r) r = pinsys_write_file(PIN_ROOT_SYSTEM, origin, js, (size_t)n);
+            if (!r) {
+                r = A->fs_rename(PIN_ROOT_SYSTEM, f->stage, dest);
+                if (r) A->fs_remove(PIN_ROOT_SYSTEM, origin);
+            }
+        }
+        if (r && f->stage[0]) pinsys_rmtree(PIN_ROOT_SYSTEM, f->stage);
+        goto cleanup;
+    }
     if (!r && f->expected_id[0] && sideload_policy(f)) r=pinsys_fail(PINSYS_E_VERIFY,"Local app changed before replacement");
     if (!r) {
         char p[120];
@@ -381,6 +452,7 @@ static int install_package(const char *pkg,uint32_t flags,char *id_out,volatile 
         }
     }
     if (r && f->stage[0]) pinsys_rmtree(PIN_ROOT_CARD, f->stage);
+cleanup:
     free(f->mbuf);
     manifest_free(&f->m);
     free(f);
@@ -390,12 +462,18 @@ static int install_package(const char *pkg,uint32_t flags,char *id_out,volatile 
 
 int pinsys_install_package(const char *pkg,uint32_t flags,char *id_out,volatile int *progress)
 {
-    return install_package(pkg,flags,id_out,progress,0,0,0);
+    return install_package(pkg,flags,id_out,progress,0,0,0,NULL);
+}
+int pinsys_install_dashboard(const char *pkg,const char *id,int version,const char *sha,volatile int *progress)
+{
+    if (!id || !id_ok(id) || !pinsys_path_ok(id) || version < 1 || !sha || strlen(sha) != 64 || pinsys_store_active() != 0 ||
+        pinsys_store_is_bridge(0)) return PIN_E_INVAL;
+    return install_package(pkg,0,NULL,progress,id,0,version,sha);
 }
 int pinsys_install_sideload_update(const char *pkg,const char *id,int from,int to,volatile int *progress)
 {
     if(!id||!id_ok(id)||from<1||to<=from)return PIN_E_INVAL;
-    return install_package(pkg,PINSYS_INSTALL_FORCE,0,progress,id,from,to);
+    return install_package(pkg,PINSYS_INSTALL_FORCE,0,progress,id,from,to,NULL);
 }
 
 // ------------------------------------------------------------ deltas (5.1)
@@ -1160,7 +1238,12 @@ static int auto_full_entry(void *ctx,const char *path,uint64_t size,int type){
     if(!j->full.have_manifest&&size>AUTO_MANIFEST_MAX)return -1;
     return full_entry(&j->full,path,size,type);
 }
-static int auto_full_data(void *ctx,const void *data,size_t size){return full_data(&((struct pinsys_auto_stage*)ctx)->full,data,size);}
+/* auto_unpack_step already yields after one bounded chunk. Running a
+ * foreground busy callback here can re-enter the dashboard poll. */
+static int auto_full_data(void *ctx, const void *data, size_t size)
+{
+    return full_write(&((struct pinsys_auto_stage *)ctx)->full, data, size, 0);
+}
 static int auto_full_end(void *ctx){
     struct pinsys_auto_stage *j=ctx;struct full *f=&j->full;
     if(f->have_manifest){
@@ -1273,7 +1356,7 @@ static int sideload_entry_ok(struct full *f)
     if(!entry[0])return 0; // content-only package; unchanged format checked above
     struct pinsys_auto_stage *check=calloc(1,sizeof *check);if(!check)return PIN_E_NOMEM;
     char path[400];snprintf(path,sizeof path,"%s/%s",f->stage,entry);
-    check->fd=A->fs_open(PIN_ROOT_CARD,path,PIN_O_READ);
+    check->fd=A->fs_open(f->shell_sha ? PIN_ROOT_SYSTEM : PIN_ROOT_CARD,path,PIN_O_READ);
     int r=PINSYS_E_CONSOLE;
     if(check->fd>=0){
         uint8_t h[64];

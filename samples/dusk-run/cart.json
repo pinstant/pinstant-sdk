@@ -1,0 +1,11 @@
+{
+  "id": "org.pinstant.dusk-run",
+  "art": "sheet",
+  "title": "Dusk Run",
+  "creator": "Pinstant",
+  "category": "Racing",
+  "release": "1.1",
+  "version": 2,
+  "engine": "2.0",
+  "description": "Thread the gaps in traffic. Steer with Left and Right."
+}

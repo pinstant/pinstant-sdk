@@ -11,7 +11,7 @@ for f in "$L"/lua/*.c "$L"/*.c; do
   clang -O1 -g -w -D_CRT_SECURE_NO_WARNINGS -I "$S/tests/host/compat" -I "$S/include" -I "$L" -I "$L/lua" \
     -include "$L/pinlua_conf.h" -c "$f" -o "$LO/$(basename "$f").o" || exit 1
 done
-clang -O1 -g -w -D_CRT_SECURE_NO_WARNINGS -DPIN_SHELL_PROPOSE_05 -DPIN_SHELL_PROPOSE_06 -DPIN_SHELL_PROPOSE_08 -DZSTD_DISABLE_ASM -DZSTD_MULTITHREAD=0 \
+clang -O1 -g -w $EXTRA_CFLAGS -D_CRT_SECURE_NO_WARNINGS -DPIN_SHELL_PROPOSE_05 -DPIN_SHELL_PROPOSE_06 -DPIN_SHELL_PROPOSE_08 -DZSTD_DISABLE_ASM -DZSTD_MULTITHREAD=0 \
   -I "$S/tests/host/compat" -I "$S/include" -I "$S/runtime/libpinsys" -I "$S/runtime/libpinshell" \
   "$S/tests/host/host_abi.c" "$S/tests/host/host_shell_abi.c" "${TEST_SRC:-$S/tests/host/test_pinshell.c}" "$S/tests/host/bridge/host_time.c" \
   -I "$S/runtime/libpinbridge" -I "$L" -I "$L/lua" \

@@ -28,14 +28,13 @@ typedef struct
     FILE *fstream;
 } stdc_wad_file_t;
 
-extern wad_file_class_t stdc_wad_file;
 
-static wad_file_t *W_StdC_OpenFile(char *path)
+static wad_file_t *W_StdC_OpenFile(const char *path)
 {
     stdc_wad_file_t *result;
     FILE *fstream;
 
-    fstream = fopen(path, "rb");
+    fstream = M_fopen(path, "rb");
 
     if (fstream == NULL)
     {
@@ -47,9 +46,8 @@ static wad_file_t *W_StdC_OpenFile(char *path)
     result = Z_Malloc(sizeof(stdc_wad_file_t), PU_STATIC, 0);
     result->wad.file_class = &stdc_wad_file;
     result->wad.mapped = NULL;
-    int length = M_FileLength(fstream);
-    if (length < 0) { fclose(fstream); Z_Free(result); return NULL; }
-    result->wad.length = (unsigned)length;
+    result->wad.length = M_FileLength(fstream);
+    result->wad.path = M_StringDuplicate(path);
     result->fstream = fstream;
 
     return &result->wad;
@@ -78,7 +76,7 @@ size_t W_StdC_Read(wad_file_t *wad, unsigned int offset,
 
     // Jump to the specified position in the file.
 
-    if (fseek(stdc_wad->fstream, offset, SEEK_SET)) return 0;
+    fseek(stdc_wad->fstream, offset, SEEK_SET);
 
     // Read into the buffer.
 

@@ -1,11 +1,12 @@
 {
-  "sdk": "1.0.0-rc14",
+  "sdk_min": "1.0.0-rc18",
   "manifest": {
     "id": "org.pinstant.engine.doom",
     "type": "engine",
-    "title": "Doom Engine",
-    "version": 2,
-    "version_name": "0.2.0 (rc14 audio)",
+    "title": "Crispy Doom",
+    "version": 6,
+    "duo": true,
+    "version_name": "7.2-pin.6",
     "creator": {
       "id": "pinstant",
       "name": "Pinstant"
@@ -15,16 +16,186 @@
       "system": "PEGI",
       "value": 16
     },
-    "description": "Runs Doom-engine games (IWAD files: DOOM, DOOM II, Freedoom...). Based on doomgeneric (Chocolate Doom / id Software's Doom source), software-rendered at 320x200 and shown 4:3 with sharp pixel scaling, 35 Hz game tics. Keyboard: arrows or WASD move, Ctrl fire, Space or E use, Shift run, Alt strafe, 1-7 weapons, Tab map, Enter/Esc menus. Saves and settings go to each game's own save folder. Source: GPL-2.0. Native sound effects and GENMIDI OPL3 music through HDMI. Built with SDK 1.0.0-rc14.",
+    "description": "Crispy Doom 7.2 runs Doom-engine games (IWAD files: DOOM, DOOM II, Freedoom...). Choose Play Duo for local co-op or deathmatch. Home opens the shared layout control. This Chocolate Doom fork of id Software's Doom source supports 640x400 rendering (or the original 320x200), optional widescreen, and interpolated frames at the display rate on top of the 35 Hz game. The display hardware scales the picture to the screen (4:3, square pixels or stretched; sharp or smooth). Gamepad: left stick moves and strafes, right stick turns, RT or Y fires, LT holds strafe, A or X use, B toggles run, LB/RB change weapon, Select automap, Start menu; menus and savegame names work on the pad. Optional (non-vanilla) vertical look on the right stick and air mouse, with invert, and jump on L3. Keyboard: arrows or WASD move, Ctrl fire, Space or E use, Shift run, Alt strafe, 1-7 weapons, Tab map, Enter/Esc menus. Saves and settings go to each game's own save folder; saves from earlier engine versions load. Native sound effects and GENMIDI OPL3 music through HDMI. Source: GPL-2.0.",
     "license": "GPL-2.0-only",
+    "license_note": "The engine contains no game data: each WAD is a separate game under its own terms. The engine art is made from Freedoom graphics (BSD-3-Clause).",
+    "third_party": [
+      {
+        "name": "DOOM source code",
+        "license": "GPL-2.0-or-later",
+        "copyright": "(C) 1993-1996 id Software, Inc.",
+        "url": "https://github.com/id-Software/DOOM"
+      },
+      {
+        "name": "Chocolate Doom",
+        "license": "GPL-2.0-or-later",
+        "version": "a2dfd51fcc00d272dc8a17a97ccd6683333ff4ea",
+        "copyright": "(C) 2005-2014 Simon Howard and contributors",
+        "url": "https://github.com/chocolate-doom/chocolate-doom"
+      },
+      {
+        "name": "Crispy Doom",
+        "license": "GPL-2.0-or-later",
+        "version": "fdeabe4c23a833534b70aa84a22f1685aae7125d",
+        "copyright": "(C) 2014-2025 Fabian Greffrath and contributors",
+        "url": "https://github.com/fabiangreffrath/crispy-doom"
+      },
+      {
+        "name": "Nuked OPL3",
+        "license": "LGPL-2.1-or-later",
+        "version": "765ec962e473aeb767e4cba74ffdc8f588ffbfe8",
+        "copyright": "(C) 2013-2020 Nuke.YKT",
+        "url": "https://github.com/nukeykt/Nuked-OPL3"
+      },
+      {
+        "name": "Freedoom (engine art)",
+        "license": "BSD-3-Clause",
+        "version": "0.13.0",
+        "copyright": "(c) Contributors to the Freedoom project",
+        "url": "https://freedoom.github.io/"
+      },
+      {
+        "name": "Pinstant SDK",
+        "license": "MIT",
+        "copyright": "(c) 2026 The Pinstant SDK authors"
+      }
+    ],
     "links": [
       {
         "type": "source",
-        "url": "https://pinstant.ezmuze.co.uk/files/source/ports-2026-12-11/SOURCE.md"
+        "url": "https://pinstant.ezmuze.co.uk/files/source/os-7.3.0/SOURCE.md",
+        "label": "Pinstant port source (7.3.0)"
       },
       {
         "type": "website",
-        "url": "https://github.com/ozkl/doomgeneric"
+        "url": "https://github.com/fabiangreffrath/crispy-doom",
+        "label": "Crispy Doom upstream"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/chocolate-doom/chocolate-doom",
+        "label": "Chocolate Doom upstream"
+      },
+      {
+        "type": "website",
+        "label": "GNU GPL version 2",
+        "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+      }
+    ],
+    "settings": [
+      {
+        "id": "resolution",
+        "label": "Resolution",
+        "type": "choice",
+        "options": [
+          {
+            "value": "640-wide",
+            "label": "640x400 widescreen"
+          },
+          {
+            "value": "640",
+            "label": "640x400 (4:3)"
+          },
+          {
+            "value": "320",
+            "label": "320x200 (original)"
+          }
+        ],
+        "default": "640-wide"
+      },
+      {
+        "id": "frame_rate",
+        "label": "Frame rate",
+        "type": "choice",
+        "options": [
+          {
+            "value": "60",
+            "label": "Smooth (interpolated)"
+          },
+          {
+            "value": "35",
+            "label": "35 fps (original)"
+          }
+        ],
+        "default": "60"
+      },
+      {
+        "id": "aspect",
+        "label": "Picture shape",
+        "type": "choice",
+        "options": [
+          {
+            "value": "4x3",
+            "label": "4:3, sharp"
+          },
+          {
+            "value": "4x3-smooth",
+            "label": "4:3, smooth"
+          },
+          {
+            "value": "square",
+            "label": "Square pixels, sharp"
+          },
+          {
+            "value": "stretch",
+            "label": "Stretch, sharp"
+          },
+          {
+            "value": "stretch-smooth",
+            "label": "Stretch, smooth"
+          }
+        ],
+        "default": "4x3"
+      },
+      {
+        "id": "turn_speed",
+        "label": "Turn speed (right stick)",
+        "type": "range",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "default": 5
+      },
+      {
+        "id": "dead_zone",
+        "label": "Stick dead zone (%)",
+        "type": "range",
+        "min": 0,
+        "max": 40,
+        "step": 5,
+        "default": 15
+      },
+      {
+        "id": "always_run",
+        "label": "Always run",
+        "type": "toggle",
+        "default": true
+      },
+      {
+        "id": "look",
+        "label": "Vertical look (not vanilla)",
+        "type": "choice",
+        "options": [
+          {
+            "value": "off",
+            "label": "Off"
+          },
+          {
+            "value": "on",
+            "label": "On"
+          },
+          {
+            "value": "inverted",
+            "label": "On, inverted"
+          }
+        ],
+        "default": "off"
+      },
+      {
+        "id": "jump",
+        "label": "Allow jump on L3 (not vanilla)",
+        "type": "toggle",
+        "default": false
       }
     ],
     "provides": [
@@ -51,105 +222,136 @@
   },
   "build": {
     "sources": [
-      "src/dummy.c",
-      "src/am_map.c",
-      "src/doomdef.c",
-      "src/doomstat.c",
-      "src/dstrings.c",
+      "src/a11y.c",
+      "src/crispy.c",
       "src/d_event.c",
-      "src/d_items.c",
       "src/d_iwad.c",
       "src/d_loop.c",
-      "src/d_main.c",
       "src/d_mode.c",
-      "src/d_net.c",
-      "src/f_finale.c",
-      "src/f_wipe.c",
-      "src/g_game.c",
-      "src/hu_lib.c",
-      "src/hu_stuff.c",
-      "src/info.c",
-      "src/i_cdmus.c",
-      "src/i_endoom.c",
-      "src/i_joystick.c",
-      "src/i_scale.c",
-      "src/i_sound.c",
+      "src/deh_io.c",
+      "src/deh_main.c",
+      "src/deh_mapping.c",
+      "src/deh_str.c",
+      "src/deh_text.c",
       "src/i_system.c",
       "src/i_timer.c",
-      "src/memio.c",
       "src/m_argv.c",
       "src/m_bbox.c",
       "src/m_cheat.c",
       "src/m_config.c",
       "src/m_controls.c",
       "src/m_fixed.c",
-      "src/m_menu.c",
       "src/m_misc.c",
-      "src/m_random.c",
-      "src/p_ceilng.c",
-      "src/p_doors.c",
-      "src/p_enemy.c",
-      "src/p_floor.c",
-      "src/p_inter.c",
-      "src/p_lights.c",
-      "src/p_map.c",
-      "src/p_maputl.c",
-      "src/p_mobj.c",
-      "src/p_plats.c",
-      "src/p_pspr.c",
-      "src/p_saveg.c",
-      "src/p_setup.c",
-      "src/p_sight.c",
-      "src/p_spec.c",
-      "src/p_switch.c",
-      "src/p_telept.c",
-      "src/p_tick.c",
-      "src/p_user.c",
-      "src/r_bsp.c",
-      "src/r_data.c",
-      "src/r_draw.c",
-      "src/r_main.c",
-      "src/r_plane.c",
-      "src/r_segs.c",
-      "src/r_sky.c",
-      "src/r_things.c",
+      "src/memio.c",
+      "src/mus2mid.c",
+      "src/p_mapformat.c",
+      "src/p_rejectpad.c",
       "src/sha1.c",
-      "src/sounds.c",
-      "src/statdump.c",
-      "src/st_lib.c",
-      "src/st_stuff.c",
-      "src/s_sound.c",
       "src/tables.c",
+      "src/v_diskicon.c",
+      "src/v_trans.c",
       "src/v_video.c",
-      "src/wi_stuff.c",
       "src/w_checksum.c",
       "src/w_file.c",
+      "src/w_file_stdc.c",
       "src/w_main.c",
+      "src/w_merge.c",
       "src/w_wad.c",
       "src/z_zone.c",
-      "src/w_file_stdc.c",
-      "src/i_input.c",
-      "src/i_video.c",
-      "src/doomgeneric.c",
-      "src/i_pin.c",
-      "src/i_pin_sound.c",
-      "src/mus2mid.c",
+      "src/doom/am_map.c",
+      "src/doom/d_items.c",
+      "src/doom/d_main.c",
+      "src/doom/d_net.c",
+      "src/doom/d_pwad.c",
+      "src/doom/deh_ammo.c",
+      "src/doom/deh_bexincl.c",
+      "src/doom/deh_bexpars.c",
+      "src/doom/deh_bexptr.c",
+      "src/doom/deh_bexstr.c",
+      "src/doom/deh_cheat.c",
+      "src/doom/deh_doom.c",
+      "src/doom/deh_frame.c",
+      "src/doom/deh_misc.c",
+      "src/doom/deh_ptr.c",
+      "src/doom/deh_sound.c",
+      "src/doom/deh_thing.c",
+      "src/doom/deh_weapon.c",
+      "src/doom/doom_icon.c",
+      "src/doom/doomdef.c",
+      "src/doom/doomstat.c",
+      "src/doom/dstrings.c",
+      "src/doom/f_finale.c",
+      "src/doom/f_wipe.c",
+      "src/doom/g_game.c",
+      "src/doom/hu_lib.c",
+      "src/doom/hu_stuff.c",
+      "src/doom/info.c",
+      "src/doom/m_crispy.c",
+      "src/doom/m_menu.c",
+      "src/doom/m_random.c",
+      "src/doom/p_bexptr.c",
+      "src/doom/p_blockmap.c",
+      "src/doom/p_ceilng.c",
+      "src/doom/p_doors.c",
+      "src/doom/p_enemy.c",
+      "src/doom/p_extnodes.c",
+      "src/doom/p_extsaveg.c",
+      "src/doom/p_floor.c",
+      "src/doom/p_inter.c",
+      "src/doom/p_lights.c",
+      "src/doom/p_map.c",
+      "src/doom/p_maputl.c",
+      "src/doom/p_mobj.c",
+      "src/doom/p_plats.c",
+      "src/doom/p_pspr.c",
+      "src/doom/p_saveg.c",
+      "src/doom/p_setup.c",
+      "src/doom/p_sight.c",
+      "src/doom/p_spec.c",
+      "src/doom/p_switch.c",
+      "src/doom/p_telept.c",
+      "src/doom/p_tick.c",
+      "src/doom/p_user.c",
+      "src/doom/r_bmaps.c",
+      "src/doom/r_bsp.c",
+      "src/doom/r_data.c",
+      "src/doom/r_draw.c",
+      "src/doom/r_main.c",
+      "src/doom/r_plane.c",
+      "src/doom/r_segs.c",
+      "src/doom/r_sky.c",
+      "src/doom/r_swirl.c",
+      "src/doom/r_things.c",
+      "src/doom/s_musinfo.c",
+      "src/doom/s_sound.c",
+      "src/doom/sounds.c",
+      "src/doom/st_lib.c",
+      "src/doom/st_stuff.c",
+      "src/doom/statdump.c",
+      "src/doom/v_snow.c",
+      "src/doom/wi_stuff.c",
+      "src/pin/i_pin.c",
+      "src/pin/i_pin_sound.c",
+      "src/pin/i_sound.c",
+      "src/pin/i_stubs.c",
+      "src/pin/i_duo.c",
+      "src/pin/i_video.c",
       "src/opl/i_oplmusic.c",
+      "src/opl/opl3.c",
       "src/opl/pin_midifile.c",
-      "src/opl/pin_opl.c",
-      "src/opl/opl3.c"
+      "src/opl/pin_opl.c"
     ],
     "include": [
       "src/compat",
       "src",
-      "src/opl"
+      "src/doom",
+      "src/opl",
+      "src/pin"
     ],
     "libs": [],
     "defines": [
       "PI400",
-      "DOOMGENERIC_RESX=320",
-      "DOOMGENERIC_RESY=200",
-      "FEATURE_SOUND=1"
+      "DISABLE_SDL2MIXER"
     ],
     "cflags": [
       "-fcommon",
@@ -161,6 +363,8 @@
     "data": [],
     "licenses": [
       "LICENSE",
+      "licenses/CrispyDoom-COPYING.md",
+      "src/crispy-doom.UPSTREAM",
       "src/opl/Nuked-OPL3-LGPL-2.1.txt",
       "src/opl/chocolate-doom.UPSTREAM",
       "src/opl/nukeykt.UPSTREAM",

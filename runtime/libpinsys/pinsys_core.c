@@ -121,11 +121,16 @@ int pinsys_dev_mode(void)
     return A->remote_status(&rs) >= 0 && (rs.flags & PIN_REMOTE_ENABLED);
 }
 
+// The target build supplies the registered Store ID. Legacy Pi clients
+// remain valid on services that predate profile selection.
+#ifndef PIN_STORE_PROFILE
+#define PIN_STORE_PROFILE "pi400"
+#endif
 const char *pinsys_abi_header(void)
 {
-    static char hdr[96];
+    static char hdr[160];
     pinsys_console_abi(0, 0);
-    snprintf(hdr, sizeof hdr, "%s%s", abi_hdr, pinsys_dev_mode() ? "X-Pinstant-Channel: dev\r\n" : "");
+    snprintf(hdr, sizeof hdr, "%sX-Pinstant-Profile: %s\r\n%s", abi_hdr, PIN_STORE_PROFILE, pinsys_dev_mode() ? "X-Pinstant-Channel: dev\r\n" : "");
     return hdr;
 }
 
@@ -235,7 +240,9 @@ int pinsys_api(const char *method, const char *path, const char *json_body, int 
 }
 
 // ------------------------------------------------------------ card helpers
-int pinsys_card_mkdirs(const char *path)
+int pinsys_card_mkdirs(const char *path) { return pinsys_mkdirs(PIN_ROOT_CARD, path); }
+
+int pinsys_mkdirs(uint32_t root, const char *path)
 {
     char d[512];
     size_t n = strlen(path);
@@ -245,8 +252,8 @@ int pinsys_card_mkdirs(const char *path)
         if (d[i] != '/') continue;
         d[i] = 0;
         struct pin_stat st;
-        if (A->fs_stat(PIN_ROOT_CARD, d, &st) < 0) {
-            int r = A->fs_mkdir(PIN_ROOT_CARD, d);
+        if (A->fs_stat(root, d, &st) < 0) {
+            int r = A->fs_mkdir(root, d);
             if (r < 0 && r != PIN_E_EXIST) return r;
         }
         d[i] = '/';
@@ -307,8 +314,16 @@ int pinsys_write_file(uint32_t root, const char *path, const void *data, size_t 
 }
 int pinsys_card_write(const char *path, const void *data, size_t len) { return pinsys_write_file(PIN_ROOT_CARD, path, data, len); }
 
+// libpinshell's prefetch: a rescan's files, read beforehand on a worker
+// (hit: the answer, maybe NULL for no such file).
+void *(*pinsys_read_hook)(uint32_t root, const char *path, size_t *len, int *hit);
 void *pinsys_read_file(uint32_t root, const char *path, size_t *len)
 {
+    if (pinsys_read_hook) {
+        int hit = 0;
+        void *r = pinsys_read_hook(root, path, len, &hit);
+        if (hit) return r;
+    }
     struct pin_stat st;
     if (A->fs_stat(root, path, &st) < 0 || st.type != PIN_FT_FILE) return 0;
     uint8_t *b = malloc((size_t)st.size + 1);

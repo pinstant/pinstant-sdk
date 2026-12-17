@@ -10,8 +10,9 @@ The SDK gives you:
 - a thin, versioned **kernel ABI** ([`pin_abi.h`](include/pinstant/pin_abi.h)),
   shaped like Linux DRM v3d for the GPU;
 - the runtime that links **into** your game: **libpin** (entry, input, saves,
-  2D framebuffer, C++ runtime), a small **libc** and **libm**, **pgl** (an
-  OpenGL 1.1 subset on the GPU), and **libpinsys** for dashboards;
+  2D framebuffer, C++ runtime), a small **libc** and **libm**, **pgl** for immediate mode
+  and [native V3D shaders](tools/shaders/native/README.md),
+  [**pgl-gles**](docs/gles.md) for OpenGL ES with runtime GLSL, and **libpinsys** for dashboards;
 - **C, C++ and Rust** support;
 - the **`pin`** tool: create, build, check, package, run and publish;
 - samples and a full **Quake** port.
@@ -57,7 +58,8 @@ int pin_main(int argc, char **argv)
 | Path | What |
 |---|---|
 | `include/pinstant/` | `pin_abi.h` (kernel ABI), `pin.h` and friends (libpin), `pinsys.h` (libpinsys), `pin_shell.h` (draft) |
-| `include/GL/`, `include/pgl/` | pgl: OpenGL 1.1 subset headers |
+| `include/GL/`, `include/pgl/` | Fixed-function OpenGL and Pinstant context headers |
+| `include/GLES2/`, `include/GLES3/`, `include/KHR/` | Khronos OpenGL ES headers |
 | `include/c++/` | freestanding C++ subset headers |
 | `runtime/` | sources of libpin, libc, libm, pgl, the V3D back-end and libpinsys |
 | `lib/aarch64/` | built libraries (made by `pin build` / `pin sdk`) |
@@ -128,3 +130,5 @@ Also: [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md),
 - The [synthetic A/V sample](samples/avsync/README.md) passes deterministic host
   tests and cross-build/package checks. Its physical HDMI synchronization and
   TV latency have not been measured, and it makes no decoder performance claim.
+
+See [hardware profiles](docs/hardware-profiles.md) for the experimental Pi 400 and R40 Python CLI.

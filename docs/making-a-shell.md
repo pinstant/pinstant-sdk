@@ -186,6 +186,23 @@ flow starts the active version again. libpinshell's
 exactly this. Every version shares `system/config/`; only ever add keys
 there.
 
+### Install and select another dashboard
+
+With `PIN_SHELL_HAS_DASHBOARDS`, offer `pin_shell_dashboard_install(id)`
+for a shell listed by the default Store. This uses the stable system
+update feed, a game card for the temporary download, and the system
+drive for the verified version. Poll `pin_shell_download_status`.
+Installation leaves the current selection alone.
+
+Enumerate installed shells with `pin_shell_dashboard_count()` and
+`pin_shell_dashboard_get(i, &info)`. After the player confirms, call
+`pin_shell_dashboard_select(info.id)`. Only on success, call
+`pin_shell_restart_shell()` to start that shell. The boot manager
+checks the executable and package files before launching.
+
+On Windows, run `python tests/host/run_dashboard.py FULL_PACKAGE MINIMAL_PACKAGE`
+from the SDK to exercise both packages with a local fixture Store.
+
 ### Sign-ins survive a reboot
 
 libpinsys keeps the store list and the per-store sign-ins (device tokens) in

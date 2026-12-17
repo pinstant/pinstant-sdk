@@ -1,0 +1,16 @@
+{
+  "id": "pc64",
+  "name": "PC x64 UEFI",
+  "backend": "uefi-cart",
+  "target": "x86_64-uefi",
+  "native_cart": {"engine":"2.0","target":"x86_64","capabilities":["save"],"player":"builtin"},
+  "formats": [
+    "nes",
+    "gb",
+    "gbc",
+    "atari2600"
+  ],
+  "publish": false,
+  "label": "PC x64",
+  "delivery": "export"
+}

@@ -33,13 +33,19 @@ import zlib
 ID_RE = re.compile(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$')
 PEGI = {3, 7, 12, 16, 18}
 # Game art, PLATFORM_PLAN.md 4a (same rules as the marketplace's art.py)
-ART_FIXED = {'icon': (512, 512), 'hero': (1920, 620), 'card': (1280, 720), 'cover': (600, 900)}
+ART_FIXED = {'icon': (512, 512), 'hero': (1920, 1080), 'card': (1280, 720), 'cover': (600, 900)}
+# The hero was a 1920x620 band before OS 7.2 made it the full-screen background;
+# that size is still accepted, with a note (docs/packaging.md#art).
+HERO_LEGACY = (1920, 620)
+HERO_LEGACY_NOTE = ('pinpkg: note: media.hero is 1920x620, the old hero size: still accepted, but make it '
+                    '1920x1080 (16:9), as it is now the full-screen background (docs/packaging.md#art)')
+_noted = set()
 LOGO_MAX = (1280, 400)
 ART_REQUIRED = ('icon', 'hero', 'logo', 'card')     # cover is optional (falls back to card)
 ART_KEYS = ('icon', 'hero', 'logo', 'card', 'cover')
 ART_ALIASES = {'banner': 'card'}
 # manifest "permissions" (PLATFORM_PLAN.md 6b), bits PIN_PERM_* in pin_abi.h
-PERMISSIONS = ('storage.all', 'apps.manage', 'net', 'saves.all', 'system', 'input.inject')
+PERMISSIONS = ('storage.all', 'apps.manage', 'net', 'saves.all', 'system', 'input.inject', 'multiplayer')
 SKIP_SUFFIXES = ('.pin-tmp',)
 # Engines (PLATFORM_PLAN.md 6d)
 APP_TYPES = ('game', 'shell', 'engine', 'os', 'app', 'bridge')
@@ -50,6 +56,9 @@ APP_CATEGORIES = ('Media', 'Internet', 'Tools', 'Utilities', 'Streaming', 'Scree
 # docs/modal-apps.md: full = replaces the dashboard; modal = over it; micro = in the mini-dash too
 PRESENTATIONS = ('full', 'modal', 'micro')
 SCREENSAVER_CATEGORIES = ('screen savers', 'screensaver')
+# docs/microapp-tabs.md: an app's own dashboard tab ("tab"), shared by tab id
+TAB_ICONS = ('play', 'media', 'music', 'tv', 'video', 'users', 'people', 'social', 'chat', 'message',
+             'globe', 'star', 'gamepad', 'camera', 'clock', 'sparkle')
 CHANNELS = ('stable', 'dev')
 FORMAT_RE = re.compile(r'^[a-z0-9-]{1,32}$')
 TAG_RE = re.compile(r'^[a-z0-9-]{1,32}$')
@@ -146,7 +155,11 @@ def check_art(path, key):
     errs = []
     if key in ART_FIXED:
         want = ART_FIXED[key]
-        if (w, h) != want:
+        if key == 'hero' and (w, h) == HERO_LEGACY:
+            if os.path.abspath(path) not in _noted:
+                _noted.add(os.path.abspath(path))
+                print(HERO_LEGACY_NOTE, file=sys.stderr)
+        elif (w, h) != want:
             errs.append(f'media.{key}: is {w}x{h}, must be exactly {want[0]}x{want[1]} (PLATFORM_PLAN.md 4a)')
         if transp:
             errs.append(f'media.{key}: must be opaque (no transparent pixels)')
@@ -322,6 +335,33 @@ def validate_engine_settings(st):
     return errs
 
 
+def validate_dynamic_resolution(m, typ, engine_run):
+    """"dynamic_resolution" (docs/dynamic-resolution.md): true, or {"default": bool, "min": 25..100 in
+    steps of 5}. Adds the settings "dynres" and "dynres_min" (the console's engset.c, same rules)."""
+    dr = m['dynamic_resolution']
+    at = 'manifest: "dynamic_resolution"'
+    if typ not in ('game', 'engine') or engine_run:
+        return [f'{at} is for a game or an engine with its own program (an engine-run game uses its engine\'s)']
+    if dr is True:
+        dr = {}
+    if not isinstance(dr, dict):
+        return [f'{at} must be true or an object {{"default": true|false, "min": 25..100}}']
+    errs = []
+    if set(dr) - {'default', 'min'}:
+        errs.append(f'{at}: unknown keys {sorted(set(dr) - {"default", "min"})}')
+    if 'default' in dr and not isinstance(dr['default'], bool):
+        errs.append(f'{at}: "default" is true or false')
+    mn = dr.get('min', 50)
+    if not (isinstance(mn, int) and not isinstance(mn, bool) and 25 <= mn <= 100 and mn % 5 == 0):
+        errs.append(f'{at}: "min" is a percentage from 25 to 100 in steps of 5')
+    st = m.get('settings') if isinstance(m.get('settings'), list) else []
+    if any(isinstance(s, dict) and s.get('id') in ('dynres', 'dynres_min') for s in st):
+        errs.append(f'{at}: the settings "dynres" and "dynres_min" come from it; do not declare them as well')
+    if len(st) + 2 > 8:
+        errs.append(f'{at} adds two settings: at most 6 others')
+    return errs
+
+
 def validate_manifest(m, root=None):
     """Return a list of error strings (empty = valid)."""
     errs = []
@@ -335,6 +375,9 @@ def validate_manifest(m, root=None):
             return None
         return m[key]
 
+    rn = m.get('review_notes')
+    if rn is not None and (not isinstance(rn, list) or len(rn) > 16 or not all(isinstance(n, str) and len(n) <= 512 for n in rn)):
+        errs.append('manifest: "review_notes" must be a list of up to 16 strings (set by pin build)')
     gid = need('id', str)
     if gid is not None and (len(gid) > 64 or not ID_RE.match(gid)):
         errs.append('manifest: "id" must be reverse-DNS, [a-z0-9.-], <= 64 chars, e.g. "com.example.mygame"')
@@ -394,6 +437,8 @@ def validate_manifest(m, root=None):
             errs.append('manifest: "settings" is only for "type": "engine" (docs/making-an-engine.md)')
         else:
             errs += validate_engine_settings(m['settings'])
+    if 'dynamic_resolution' in m:
+        errs += validate_dynamic_resolution(m, typ, engine_run)
     c = need('creator', dict)
     if c is not None:
         for k in ('id', 'name'):
@@ -420,6 +465,70 @@ def validate_manifest(m, root=None):
             errs.append('manifest: "background" must be true or false')
         elif bg and pres != 'micro':
             errs.append('manifest: "background": true is only for microapps ("presentation": "micro")')
+    tab = m.get('tab')
+    if tab is not None:
+        if typ != 'app':
+            errs.append('manifest: "tab" is only for "type": "app"')
+        elif not isinstance(tab, dict):
+            errs.append('manifest: "tab" must be an object: {"id", "title", "icon"}')
+        elif isinstance(cat, str) and cat.lower() in SCREENSAVER_CATEGORIES:
+            errs.append('manifest: a screensaver has no tab: leave "tab" out')
+        else:
+            extra = set(tab) - {'id', 'title', 'icon'}
+            if extra:
+                errs.append(f'manifest: "tab": unknown keys {sorted(extra)}')
+            tid = tab.get('id')
+            if not isinstance(tid, str) or not re.fullmatch(r'[a-z0-9_-]{1,23}', tid):
+                errs.append('manifest: "tab.id" must be 1 to 23 of a-z, 0-9, "-" and "_" (apps with the same id share a tab)')
+            tt = tab.get('title')
+            if tt is not None and (not isinstance(tt, str) or not tt.strip() or len(tt.encode()) > 23):
+                errs.append('manifest: "tab.title" must be a non-empty string of at most 23 bytes')
+            ti = tab.get('icon')
+            if ti is not None and ti not in TAB_ICONS:
+                errs.append('manifest: "tab.icon" must be one of ' + ', '.join(TAB_ICONS))
+    # docs/minidash-tabs.md: a microapp's own mini-dash tab, run inside its body
+    if 'duo' in m and (not isinstance(m['duo'], bool) or typ not in ('game', 'engine') or engine_run):
+        errs.append('manifest: "duo" must be a boolean on a native game or engine')
+    mtab = m.get('minidash_tab')
+    if mtab is not None:
+        if typ != 'app' or pres != 'micro':
+            errs.append('manifest: "minidash_tab" is only for microapps ("type": "app", "presentation": "micro")')
+        elif not isinstance(mtab, dict):
+            errs.append('manifest: "minidash_tab" must be an object: {"id", "title", "icon", "compact"}')
+        else:
+            extra = set(mtab) - {'id', 'title', 'icon', 'compact'}
+            if extra:
+                errs.append(f'manifest: "minidash_tab": unknown keys {sorted(extra)}')
+            tid = mtab.get('id')
+            if not isinstance(tid, str) or not re.fullmatch(r'[a-z0-9_-]{1,23}', tid):
+                errs.append('manifest: "minidash_tab.id" must be 1 to 23 of a-z, 0-9, "-" and "_" (apps with the same id share a tab)')
+            tt = mtab.get('title')
+            if tt is not None and (not isinstance(tt, str) or not tt.strip() or len(tt.encode()) > 23):
+                errs.append('manifest: "minidash_tab.title" must be a non-empty string of at most 23 bytes')
+            ti = mtab.get('icon')
+            if ti is not None and ti not in TAB_ICONS:
+                errs.append('manifest: "minidash_tab.icon" must be one of ' + ', '.join(TAB_ICONS))
+            if mtab.get('compact') is not True:
+                errs.append('manifest: "minidash_tab" needs "compact": true: only an app that lays itself out in the tab body '
+                            '(pin_micro_tab) gets a mini-dash tab')
+    wg = m.get('window_glass')       # docs/microapp-tabs.md "Window glass": the console's glass under the window
+    if wg is not None:
+        if not isinstance(wg, bool):
+            errs.append('manifest: "window_glass" must be true or false')
+        elif m.get('presentation') not in ('modal', 'micro'):
+            errs.append('manifest: "window_glass" is only for "presentation": "modal" or "micro" apps (a window over the screen)')
+    hide = m.get('hide_from_apps')
+    if hide is not None:
+        if not isinstance(hide, bool):
+            errs.append('manifest: "hide_from_apps" must be true or false')
+        elif hide and not isinstance(tab, dict) and not isinstance(mtab, dict):
+            errs.append('manifest: "hide_from_apps": true needs a "tab" or a "minidash_tab" (an app is never left with no way in)')
+    bgmb = m.get('background_memory_mb')
+    if bgmb is not None:
+        if m.get('background') is not True:
+            errs.append('manifest: "background_memory_mb" is only for "background": true microapps')
+        elif isinstance(bgmb, bool) or not isinstance(bgmb, int) or not 4 <= bgmb <= 64:
+            errs.append('manifest: "background_memory_mb" must be a whole number of MB from 4 to 64 (default 32; rounded up to 4 MB)')
     ar = need('age_rating', dict) if typ != 'app' or 'age_rating' in m else None
     if ar is not None:
         if not isinstance(ar.get('system'), str):
@@ -463,12 +572,14 @@ def validate_manifest(m, root=None):
         bad = [p for p in perms if p not in PERMISSIONS]
         if bad:
             errs.append(f'manifest: unknown permissions {bad} (known: {", ".join(PERMISSIONS)})')
-        if perms and typ in ('game', 'os'):
-            errs.append('manifest: "permissions" are for shells and engines only in v1 (PLATFORM_PLAN.md 6b/6d)')
+        if perms and typ == 'os':
+            errs.append('manifest: an os package has no "permissions"')
+        if typ == 'game' and set(perms) - {'multiplayer'}:
+            errs.append('manifest: games may only request "multiplayer" (docs/matchmaking.md)')
         if typ == 'engine' and set(perms) - {'net'}:
             errs.append('manifest: engines may only request "net" (anything else is for shells)')
-        if typ == 'app' and set(perms) - {'net', 'input.inject'}:
-            errs.append('manifest: apps may only request "net" and "input.inject" (anything else is for shells)')
+        if typ == 'app' and set(perms) - {'net', 'input.inject', 'multiplayer'}:
+            errs.append('manifest: apps may only request "net", "input.inject" and "multiplayer" (anything else is for shells)')
     media = need('media', dict)
     if media is not None:
         for k in list(media):
@@ -596,7 +707,7 @@ def validate_provides(prov, root=None):
         elif 'system' in e:
             errs.append(f'{w}.system is only for "kind": "system"')
         api = e.get('format_api', 1)
-        if not isinstance(api, int) or isinstance(api, bool) or api < 1:
+        if type(api) is not int or not 1 <= api <= 0x7fffffff:
             errs.append(f'{w}.format_api must be an integer >= 1')
         unknown = set(e) - {'format', 'name', 'extensions', 'format_api', 'kind', 'system'}
         if unknown:
@@ -646,7 +757,7 @@ def validate_engine_game(m, root=None):
         errs.append('manifest: "requires" must be {"format": "<format id>"} ([a-z0-9-]{1,32})')
     elif set(req) - {'format', 'format_api'}:
         errs.append(f'manifest: "requires": unknown keys {sorted(set(req) - {"format", "format_api"})}')
-    elif 'format_api' in req and (not isinstance(req['format_api'], int) or req['format_api'] < 1):
+    elif 'format_api' in req and (type(req['format_api']) is not int or not 1 <= req['format_api'] <= 0x7fffffff):
         errs.append('manifest: "requires.format_api" must be an integer >= 1')
     content = m.get('content')
     if not isinstance(content, list) or not content or not all(isinstance(c, str) for c in content):
@@ -740,6 +851,8 @@ def build_package(root, out_dir=None, quiet=False):
     zstd_compress(tar_path, pkg)
     os.remove(tar_path)
     if not quiet:
+        for n in m.get('review_notes', []):
+            print(f'pinpkg: store review note: {n}')   # e.g. direct-input-abi (OS 7.2: input through pin_input.h)
         total = sum(f['size'] for f in files)
         print(f'pinpkg: {pkg}  ({len(files)} files, {total} bytes -> {os.path.getsize(pkg)} bytes)')
     return pkg, m

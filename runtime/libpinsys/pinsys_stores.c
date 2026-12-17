@@ -419,6 +419,14 @@ int pinsys_store_use(int i)
 
 const char *pinsys_store_url(int i) { return i >= 0 && i < n_st ? st[i].url : ""; }
 const char *pinsys_store_token(int i) { return i >= 0 && i < n_st ? st[i].token : ""; }
+int pinsys_store_bearer(int i, char *out, size_t cap)
+{
+    const char *t = pinsys_store_token(i);
+    size_t n = strlen(t);
+    if (!out || n >= cap) { if (out && cap) out[0] = 0; return -1; }
+    memcpy(out, t, n + 1);
+    return (int)n;
+}
 
 // ------------------------------------------------------------ identity
 int pinsys_store_identity_parse(const char *js, size_t len, struct pinsys_store_identity *o)

@@ -1,0 +1,48 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "org.pinstant.sample.worker-requests",
+    "title": "Worker requests",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "category": "Sample",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "A worker writes, reads and lists save files and does a plain HTTP GET through worker requests (WRQ1).",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "permissions": [
+      "net"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.c"
+    ],
+    "libs": [
+      "pinsys"
+    ],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-O2"
+    ],
+    "stack_size": 262144,
+    "data": []
+  }
+}

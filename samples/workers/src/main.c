@@ -28,6 +28,10 @@ int pin_main(int argc, char **argv)
     if (!threads) { pin_log("PTH1 unavailable; optional worker sample skipped"); return 0; }
     struct pin_thread_caps caps = {.size = sizeof(caps)};
     if (threads->query(&caps) || caps.min_stack_size > 65536 || caps.stack_alignment > 16) return 1;
+    // Two workers: ask for the shared core as well as our own worker core, so
+    // they get one each. Without this both run on the one core. It never
+    // fails; the answer is how many cores the workers are spread over.
+    pin_log("workers are spread over %d core(s)", pin_threads_shared_core(threads, 1));
     // SDK malloc is 16-byte aligned. Allocation/free stay on the main context.
     void *stacks[2] = {malloc(65536), malloc(65536)};
     if (!stacks[0] || !stacks[1]) { free(stacks[0]); free(stacks[1]); return 1; }

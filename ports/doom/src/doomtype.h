@@ -21,19 +21,30 @@
 #ifndef __DOOMTYPE__
 #define __DOOMTYPE__
 
+#include "config.h"
+
+#if defined(_MSC_VER) && !defined(__cplusplus)
+#define inline __inline
+#endif
+
 // #define macros to provide functions missing in Windows.
 // Outside Windows, we use strings.h for str[n]casecmp.
 
 
-#ifdef _MSC_VER
+#if !HAVE_DECL_STRCASECMP || !HAVE_DECL_STRNCASECMP
 
-#define strcasecmp _stricmp
-#define strncasecmp _strnicmp
+#include <string.h>
+#if !HAVE_DECL_STRCASECMP
+#define strcasecmp stricmp
+#endif
+#if !HAVE_DECL_STRNCASECMP
+#define strncasecmp strnicmp
+#endif
 
 #else
 
 #include <strings.h>
-#include <stdbool.h>
+
 #endif
 
 
@@ -47,12 +58,39 @@
 //
 
 #ifdef __GNUC__
+
+#if defined(_WIN32) && !defined(__clang__)
+#define PACKEDATTR __attribute__((packed,gcc_struct))
+#else
 #define PACKEDATTR __attribute__((packed))
+#endif
+
+#define PRINTF_ATTR(fmt, first) __attribute__((format(printf, fmt, first)))
+#define PRINTF_ARG_ATTR(x) __attribute__((format_arg(x)))
+#define NORETURN __attribute__((noreturn))
+
+#else
+#if defined(_MSC_VER)
+#define PACKEDATTR __pragma(pack(pop))
 #else
 #define PACKEDATTR
 #endif
+#define PRINTF_ATTR(fmt, first)
+#define PRINTF_ARG_ATTR(x)
+#define NORETURN
+#endif
 
-// C99 integer types; with gcc we just use this.  Other compilers 
+#ifdef __WATCOMC__
+#define PACKEDPREFIX _Packed
+#elif defined(_MSC_VER)
+#define PACKEDPREFIX __pragma(pack(push,1))
+#else
+#define PACKEDPREFIX
+#endif
+
+#define PACKED_STRUCT(...) PACKEDPREFIX struct __VA_ARGS__ PACKEDATTR
+
+// C99 integer types; with gcc we just use this.  Other compilers
 // should add conditional statements that define the C99 types.
 
 // What is really wanted here is stdint.h; however, some old versions
@@ -61,30 +99,38 @@
 // standard and defined to include stdint.h, so include this. 
 
 #include <inttypes.h>
+#include <stdbool.h>
 
 #if defined(__cplusplus) || defined(__bool_true_false_are_defined)
 
-//boolean is cast to int* in doom. so to keep size the same, make boolean an int.
-typedef unsigned int boolean;
+// The C++/C99 bool type (or _Bool that is) can only have two values:
+// 0 or 1. However, the Doom source code assumes any non-zero value
+// to evaluate to true, so we have to use an int type here.
+
+typedef int boolean;
 
 #else
 
-#ifndef __bool_true_false_are_defined 
 typedef enum 
 {
-    false	= 0,
-    true	= 1,
-	undef	= 0xFFFFFFFF
+    false, 
+    true
 } boolean;
-#endif
 
 #endif
 
 typedef uint8_t byte;
+#ifndef CRISPY_TRUECOLOR
+typedef uint8_t pixel_t;
+typedef int16_t dpixel_t;
+#else
+typedef uint32_t pixel_t;
+typedef int64_t dpixel_t;
+#endif
 
 #include <limits.h>
 
-#if defined(_WIN32) || defined(__DJGPP__)
+#ifdef _WIN32
 
 #define DIR_SEPARATOR '\\'
 #define DIR_SEPARATOR_S "\\"

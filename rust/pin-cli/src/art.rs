@@ -199,7 +199,7 @@ pub fn make(
         }
         let mut cv = match key {
             "icon" => Canvas::new(512, 512, false),
-            "hero" => Canvas::new(1920, 620, false),
+            "hero" => Canvas::new(1920, 1080, false),
             "card" => Canvas::new(1280, 720, false),
             "cover" => Canvas::new(600, 900, false),
             _ => {
@@ -228,7 +228,7 @@ pub fn make(
             }
             "hero" => {
                 cv.gradient(c2, c1, true);
-                shapes(&mut cv, 640, &hash, accent, c1, c2);
+                shapes(&mut cv, 960, &hash, accent, c1, c2);
             }
             "logo" => {
                 let (lines, sc) = title_lines(title, 1280, 12);

@@ -79,7 +79,7 @@ package**, so the dashboard's Systems view works offline:
 ```
 
 - The art has the same sizes and rules as game art (see
-  [packaging.md](packaging.md#art)): icon 512x512, hero 1920x620, logo
+  [packaging.md](packaging.md#art)): icon 512x512, hero 1920x1080 (16:9), logo
   transparent at most 1280x400, card 1280x720.
 - `pin new --kind engine --system-name "Atari 2600"` writes this block with
   TODO fields and placeholder art. `pin build` warns until you replace the
@@ -121,12 +121,22 @@ Games whose format has no engine don't appear in Home or Games; Library and
 the store show "Needs an engine for NES" with an Install button. When the
 player starts an engine-run game:
 
-1. The kernel picks the **default engine** for the format.
-   - The default is stored in the card file `pinstant/system/engines.json`
-     as `{"defaults": {"nes": "<engine id>"}}`, and the player changes it in
-     Settings › Engines.
-   - If that engine isn't installed, or no default is set, the kernel uses
-     the installed engine with the smallest id that provides the format.
+1. The kernel chooses a playable engine that provides this format.
+   Open a cart's details and select **Runs on** to choose an engine or
+   **Use system default**. Settings › Engines changes the format default.
+   On the card, `pinstant/system/engines.json` contains both choices.
+
+   ```json
+   {
+     "defaults": {"doom-wad": "org.pinstant.engine.doom"},
+     "games": {"org.freedoom.phase1": "org.pinstant.engine.doomgeneric"}
+   }
+   ```
+
+   The cart choice takes priority, then the format default, then the
+   compatible installed engine with the smallest ID. Removing an engine
+   leaves its preference intact for a future reinstall. Choosing the system
+   default explicitly removes the cart preference.
 2. The kernel starts that engine with `pin_boot.app_type == PIN_APP_ENGINE`
    and `pin_boot.engine` pointing at `struct pin_engine_launch`. That struct
    holds:
@@ -236,15 +246,10 @@ while (pin_overlay_next(&ev)) { ... handle, then pin_overlay_update(&items[i]); 
 - `pin_overlay_set` replaces the whole tab. `count` = 0 removes it.
 - `pin_overlay_update` changes one item, matched by id.
 - `pin_overlay_slot_image` sets a slot thumbnail; NULL pixels clear it.
-- **While the overlay is open, the game is paused.** Your present or vsync
-  call blocks until the overlay closes, **except** that it returns early
-  when an overlay event is queued. So the normal loop keeps working:
-  1. `pin_input_update` collects the event.
-  2. Your code handles it, for example by writing the state and updating
-     the slot text and thumbnail.
-  3. The next present blocks again.
-
-  Don't advance emulation while `pin_paused()` is true.
+- Engines keep running while the mini-dash owns input. Call
+  `pin_set_pause_on_minidash(1)` if your engine should pause emulation
+  there. Skip the emulation step when `pin_paused()` is true. Always
+  pump input, handle overlay actions such as saving and keep presenting.
 - On kernels without the overlay calls the wrappers return `PIN_E_NOSYS`.
   The engine should still run; save states are then simply unavailable.
 - Native games may use the same API.
@@ -296,11 +301,9 @@ if (pin_engine_settings_changed()) {          /* 1 at the start, then once per c
 
 - Values are text: `"true"`/`"false"`, the option value, a decimal integer.
   `pin_engine_setting_bool` and `pin_engine_setting_int` convert.
-- **Live changes.** While the Engine settings page is open your main loop
-  keeps running, as for a live contextual tab: `pin_paused()` is still 1,
-  input is neutral, audio is muffled. Check `pin_engine_settings_changed()`
-  every frame (also while paused) and keep presenting, so the player sees a
-  change behind the panel.
+- **Live changes.** The Engine settings page leaves input neutral and
+  audio muffled. Check `pin_engine_settings_changed()` and present every
+  frame so changes remain visible even when emulation is paused.
 - **Older OS.** The kernel side is an optional side table, PES1
   (`pin_engine_settings.h`, `get_abi(PIN_ENGINE_SETTINGS_ABI, ...)`). On an
   OS without it the helpers return the defaults from your own manifest
@@ -309,6 +312,10 @@ if (pin_engine_settings_changed()) {          /* 1 at the start, then once per c
 - Settings are per engine, not per game. They are for options a player
   would set once (scaling, filters, volume); keep game-time actions (save
   states, reset) in the overlay tab.
+- **Dynamic resolution:** `"dynamic_resolution": true` (or `{"default": ...,
+  "min": ...}`) adds the standard settings `dynres` and `dynres_min` after
+  yours; [dynamic-resolution.md](dynamic-resolution.md). Games with their own
+  program may use that key too.
 
 ## Settings › Engines
 
@@ -317,7 +324,11 @@ if (pin_engine_settings_changed()) {          /* 1 at the start, then once per c
   `pin_shell_format_count/get` and set the default with
   `pin_shell_format_set_default` (which writes `engines.json`). libpinsys
   provides the same information to SDK-built shells.
-- Later, a game's details page may get a per-game engine override.
+- `pin_shell_game_set_engine(cart_id, engine_id)` sets a cart preference.
+  Pass an empty engine ID to clear it. After the app generation changes,
+  read `pin_app_info.engine_id`, `engine_name`, `engine_pinned` and `duo`
+  together. Keep the cart's own media. Use the selected provider's system
+  media or package art for engine marks, falling back to the default if missing.
 
 ## Wrapping a libretro core
 
@@ -359,8 +370,8 @@ Until it exists, you can wrap one core yourself:
   `pin check: OK` and `(…, engine, sdk_api 1, …)`.
 - Make a test game with `pin new --kind engine-game --format <yours>`.
 - Write saves and states to the game's save folder, atomically, small.
-- Add an overlay tab with save states and the options players need. Keep
-  emulation paused while the overlay is open.
+- Add an overlay tab with save states and the options players need. Choose
+  whether emulation should pause while the mini-dash is open.
 - Options a player sets once (scaling, volume): declare them as `settings`
   and read them with `pin_engine_setting_get` (Engine settings above).
 - Handle `pin_engine_launch() == NULL`.

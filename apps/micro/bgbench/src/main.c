@@ -55,7 +55,7 @@ int pin_main(int argc, char **argv)
     int drawn = 0;
     for (;;) {
         struct pin_event ev;
-        while (pin_abi()->event_poll(&ev, 1) == 1) pui_input_event(&in, &ev);
+        while (pin_input_poll(&ev)) pui_input_event(&in, &ev);   /* pin_input.h (OS 7.2: input through the SDK) */
         if (in.quit || (in.nav & PUI_NAV_BACK)) break;
         if (!drawn || in.changed) {
             pui_begin(&ui, &win.canvas, &th, &in);

@@ -17,7 +17,7 @@ int main(void)
 {
     struct pin_abi a = {0};
     struct pin_player_state out = {.size = sizeof out};
-    assert(sizeof out == 112 && sizeof a == 1224);
+    assert(sizeof out == 112 && sizeof a == 1232);
     assert(offsetof(struct pin_player_state, keys) == 32);
     assert(offsetof(struct pin_player_state, mouse_x) == 64);
     assert(offsetof(struct pin_abi, input_player) == 16 + 8 * 150);

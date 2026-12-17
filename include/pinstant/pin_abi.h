@@ -48,7 +48,8 @@
  * (rc17: no table entry added or changed, still 151 entries; names the
  * suspend-entry flag bits and reserves events 43..45 and PIN_BG_* for a game
  * running under the dashboard; the live view is a separate side table,
- * pin_live_view.h)). It is frozen once Quake runs as a
+ * pin_live_view.h) + the music visualiser tap (rc18: entry151 audio_viz_read,
+ * struct pin_audio_viz)). It is frozen once Quake runs as a
  * package through the kernel loader; after that only appends are allowed.
  *
  * ---------------------------------------------------------------------------
@@ -197,8 +198,8 @@ struct pin_boot {
                                      to save. No suspend, no mini-dash. "net" only if asked for.
                                      docs: Pi400ConsoleProject docs/modal-apps.md */
 #define PIN_LAUNCH_MICRO       8  /* rc8: a microapp ("presentation": "micro") opened from the
-                                     mini-dash, in its own 32 MB slot; a game may be paused under it
-                                     (it stays paused while you run). The window rules of
+                                     mini-dash, in its own 32 MB slot; a game may keep presenting under it
+                                     while you have input focus. The window rules of
                                      PIN_LAUNCH_MODAL, over the mini-dash, no scrim, no sound.
                                      Home closes you (back to the mini-dash). argv[1] may be
                                      "open=<arg>": opened from one of your toasts (pin_toast
@@ -265,7 +266,40 @@ struct pin_sys_info {
     uint32_t flags;               /* PIN_SYS_ONLINE ... */
     uint32_t _pad;
     uint64_t _reserved[4];
+    /* OS 7.2 (kernel docs/performance.md): clocks, temperature and the clock
+     * governor. Filled only when the caller's size covers them (size in/out),
+     * so a caller built against the shorter struct is unaffected. */
+    uint32_t arm_mhz, v3d_mhz;    /* clocks now (firmware get_clock_rate); 0 = not known (V3D off) */
+    int32_t  temp_mc;             /* SoC temperature, milli-degrees C; 0 = not known */
+    uint32_t throttled;           /* firmware get_throttled bits (0 under-voltage, 1 capped, 2 throttled, 3 soft limit; +16 since boot) */
+    uint32_t gov_mode;            /* PIN_PERF_GOV_* */
+    uint32_t gov_state;           /* PIN_PERF_ST_* */
+    uint32_t arm_target_mhz, v3d_target_mhz;     /* what the governor asks for now */
+    uint32_t arm_min_mhz, arm_max_mhz;           /* the governor's range */
+    uint32_t v3d_min_mhz, v3d_max_mhz;
+    uint32_t arm_ceiling_mhz, v3d_ceiling_mhz;   /* the ceilings this boot runs with (firmware max) */
+    uint32_t over_voltage;
+    int32_t  cpu_pct, gpu_pct;    /* load the governor sees: busiest core, V3D; -1 = not known */
+    uint32_t perf_flags;          /* PIN_PERF_F_* */
 };
+#define PIN_SYS_INFO_PERF_SIZE 216   /* sizeof(struct pin_sys_info) with the fields above */
+#define PIN_PERF_GOV_OFF      0      /* firmware throttle only */
+#define PIN_PERF_GOV_PROTECT  1      /* back off when hot or throttled (default) */
+#define PIN_PERF_GOV_OPTIMAL  2      /* Protection + lower clocks while idle */
+#define PIN_PERF_ST_OFF 0
+#define PIN_PERF_ST_MAX 1
+#define PIN_PERF_ST_IDLE 2
+#define PIN_PERF_ST_RECOVER 3
+#define PIN_PERF_ST_WARM 4
+#define PIN_PERF_ST_HOT 5
+#define PIN_PERF_ST_PROTECT 6
+#define PIN_PERF_F_REBOOT   (1u << 0)   /* saved ceilings differ from these: reboot to apply */
+#define PIN_PERF_F_ARMED    (1u << 1)   /* the next restart tries the new ceilings once (tryboot) */
+#define PIN_PERF_F_TRIAL    (1u << 2)   /* this boot is that trial (kept once healthy 30 s) */
+#define PIN_PERF_F_FAILED   (1u << 3)   /* the saved ceilings failed their trial: not used */
+#define PIN_PERF_F_REVERTED (1u << 4)   /* the saved ceilings crashed twice: back to stock */
+#define PIN_PERF_F_PROVED   (1u << 5)   /* a trial was proved this boot */
+#define PIN_PERF_F_NOCFG    (1u << 6)   /* no plain config.txt (boot.img): ceilings can't be set */
 #define PIN_SYS_ONLINE     (1u << 0)   /* network up (information only) */
 #define PIN_SYS_SIGNED_IN  (1u << 1)   /* a user is signed in (saves will sync) */
 #define PIN_SYS_DEV        (1u << 2)   /* developer/netboot kernel */
@@ -500,7 +534,7 @@ struct pin_theme {
  * under Do Not Disturb, for a muted app (Settings > Notifications), over a
  * screensaver, the mini-dash or the recovery screen.
  * Home / Guide while it shows follows its action:
- *   "self"   - (microapps) the mini-dash opens with you on top, the game paused
+ *   "self"   - (microapps) the mini-dash opens with you on top and holding input focus
  *              under it, argv[1] = "open=<action_arg>" (PIN_LAUNCH_MICRO);
  *   a route  - (shells only) the dashboard goes there (PIN_EV_OPEN_ROUTE,
  *              route_take); over a game the mini-dash offers "Open in
@@ -532,6 +566,8 @@ struct pin_toast {
 #define PIN_EV_MOUSE_BUTTON 6     /* (later) */
 #define PIN_EV_MOUSE_WHEEL 7      /* value = vertical clicks (+ = away from the player), value2 = horizontal.
                                      Mouse events: device = 0x80 (virtual mice) until real mice have ids */
+#define PIN_EV_TEXT        8      /* OS 7.2, opt-in (pin_input_abi.h INP1): code = HID usage, value = Unicode
+                                     code point under the keyboard's layout, value2 = repeat count */
 #define PIN_EV_DEVICE_ADDED   16  /* device = id (pads: slot + 1, code = PIN_PAD_KIND_*),
                                      value = PIN_DEV_SOURCE_* (most games ignore it) */
 #define PIN_DEV_SOURCE_USB       0
@@ -544,7 +580,7 @@ struct pin_toast {
 #define PIN_EV_QUIT_REQUEST   32  /* save and sys_exit within the grace period (value = ms, e.g. 5000), else force-quit.
                                      Also the answer to your own sys_request_quit (rc9) */
 #define PIN_EV_CARD_REMOVED   33  /* the SD card went away: files are gone (PIN_E_GONE); exit */
-#define PIN_EV_PAUSED         34  /* overlay opened: stop game time, mute; your next present/vsync call
+#define PIN_EV_PAUSED         34  /* execution paused: stop game time, mute; your next present/vsync call
                                      blocks until RESUMED (or the game is suspended/quit) */
 #define PIN_EV_RESUMED        35  /* overlay closed or game resumed from suspend: resync timers
                                      (value = microseconds spent paused/suspended) */
@@ -580,6 +616,9 @@ struct pin_toast {
                                      may get less CPU/GPU time. value = PIN_BG_* flags,
                                      value2 = suggested render size, w | h << 16 (0 = unchanged) */
 #define PIN_EV_FOREGROUNDED   44  /* full screen, input and priority are yours again */
+#define PIN_EV_INPUT_FOCUS    46  /* value 0: mini-dash owns controls, 1: controls returned.
+                                     Keep simulating and presenting. Distinct from suspension. */
+#define PIN_FOCUS_FROM_ABOVE  (1u << 0) /* INPUT_FOCUS value2: Down from the tab selector */
 #define PIN_EV_VIEW_CHANGED   45  /* the suggested render size changed: value = w, value2 = h */
 #define PIN_BG_NO_INPUT   (1u << 0)   /* pads and keys go to the dashboard */
 #define PIN_BG_THROTTLED  (1u << 1)   /* frames may be dropped */
@@ -590,6 +629,31 @@ struct pin_toast {
                                      meanwhile. app_launch / app_resume* / screensaver_inhibit(1)
                                      end the screensaver first. The slice also ends at any pause
                                      point after 100 ms. */
+/* rc18 (MUSIC-VIZ-PLAN.md 2.2): what is playing, for music visualisers. Entry 151:
+ *   int audio_viz_read(struct pin_audio_viz *out)   any program; set out->size first
+ * The newest 2048 played frames (the final mix, master volume undone), as Shadertoy's music
+ * texture: fft[] = the first 512 bins of a 2048-point FFT at 48 kHz (0..12 kHz, 23.4 Hz each),
+ * smoothed 0.8 per 60 Hz frame, -100..-30 dB mapped to 0..255 (WebAudio getByteFrequencyData);
+ * wave[] = the newest 512 samples, 128 = silence. The FFT runs on the caller's core (about
+ * 0.1 ms); the mixer only copies frames while someone has read within the last second.
+ * Returns 0, PIN_E_INVAL (out / size). With nothing playing: zeros and PIN_AUDIO_VIZ_SILENT. */
+#define PIN_AUDIO_VIZ_PLAYING 1u  /* the active media session is PLAYING */
+#define PIN_AUDIO_VIZ_SILENT  2u  /* the analysed frames are silent (under -60 dBFS) */
+#define PIN_AUDIO_VIZ_STALE   4u  /* nothing new since your last call (no audio hardware, or a stall) */
+#define PIN_AUDIO_VIZ_BINS 512
+struct pin_audio_viz {
+    uint32_t size;                /* in: sizeof(struct pin_audio_viz) */
+    uint32_t seq;                 /* changes as audio is played (frames / 256) */
+    uint32_t flags;               /* PIN_AUDIO_VIZ_* */
+    uint32_t media_state;         /* PIN_MEDIA_* of the active session (STOPPED: none) */
+    uint64_t position_ms;         /* the active session's position (for iChannelTime), 0 = none */
+    uint32_t rate;                /* 48000: the rate the bins are for */
+    float    level;               /* RMS 0..1 of the analysed frames */
+    uint8_t  fft[PIN_AUDIO_VIZ_BINS];
+    uint8_t  wave[PIN_AUDIO_VIZ_BINS];
+    uint32_t _reserved[4];
+};
+
 /* 64..79 reserved: PIN_EV_SESSION_* (multiplayer sessions / invites, later) */
 #define PIN_EV_SESSION_FIRST  64
 #define PIN_EV_SESSION_LAST   79
@@ -942,7 +1006,7 @@ struct pin_voice_state {
 #define PIN_MEDIA_CAN_NEXT   (1u << 1)
 #define PIN_MEDIA_CAN_PREV   (1u << 2)
 #define PIN_MEDIA_CAN_SEEK   (1u << 3)
-#define PIN_MEDIA_CAN_VOLUME (1u << 4)
+#define PIN_MEDIA_CAN_VOLUME (1u << 4) /* set by OS on status, no player implementation */
 #define PIN_MEDIA_F_ART_CLEAR (1u << 0)  /* pin_media_info.flags: drop the art */
 #define PIN_MEDIA_ACTIVE   0      /* media_session_get: the session the mini-dash shows */
 #define PIN_MEDIA_OWN_APP  1      /* media_session_get: your own app's session */
@@ -953,7 +1017,7 @@ struct pin_voice_state {
 #define PIN_MEDIA_CMD_PREV    5
 #define PIN_MEDIA_CMD_SEEK    6   /* arg = position in ms */
 #define PIN_MEDIA_CMD_STOP    7
-#define PIN_MEDIA_CMD_VOLUME  8   /* arg = 0..65536 */
+#define PIN_MEDIA_CMD_VOLUME  8   /* shared mixer gain 0..65536, handled by OS */
 #define PIN_MEDIA_CMD_CUSTOM 16   /* data: up to PIN_MEDIA_CUSTOM_MAX bytes, to your own app */
 #define PIN_MEDIA_CUSTOM_MAX 1024
 #define PIN_MEDIA_SRC_OS   0      /* pin_media_cmd.source */
@@ -969,7 +1033,7 @@ struct pin_media_info {           /* media_session_update */
     char     album[64];
     uint64_t duration_ms;         /* 0 = unknown / live */
     uint64_t position_ms;         /* as of this call; the OS advances it while PLAYING */
-    int32_t  volume;              /* 0..65536, -1 unknown */
+    int32_t  volume;              /* reserved on update, ignored by OS */
     uint32_t queue_pos;           /* 1-based; 0 = no queue */
     uint32_t queue_len;
     uint32_t art_w, art_h;        /* ARGB art, at most 128x128 */
@@ -987,7 +1051,7 @@ struct pin_media_status {         /* media_session_get */
     char     album[64];
     uint64_t duration_ms;
     uint64_t position_ms;         /* extrapolated to now */
-    int32_t  volume;
+    int32_t  volume;              /* shared OS Media gain 0..65536 */
     uint32_t queue_pos, queue_len;
     uint32_t art_serial;          /* changes when the art changes */
     uint32_t *art_out;            /* in: your buffer for the art, or NULL */
@@ -1049,7 +1113,8 @@ struct pin_card_info {
     char     volume_id[40];
     char     error[64];
     char     busy_text[48];
-    uint64_t _reserved[4];
+    uint64_t apps_revision;       /* installed library changes, excludes last_played and art loads. 0 = unknown */
+    uint64_t _reserved[3];
 };
 
 /* --- apps (apps.manage) --- */
@@ -1057,13 +1122,24 @@ struct pin_app_entry {
     char     id[65];              /* folder name under /pinstant/games/ */
     uint8_t  type;                /* PIN_APP_* */
     uint8_t  playable;            /* sdk_api served + entry present + manifest valid */
-    uint8_t  _pad[5];
+    uint8_t  duo;                  /* Duo native game, engine, or game using that engine */
+    uint8_t  _pad[4];
     uint32_t version;             /* manifest "version" */
     uint32_t sdk_api;
     uint64_t permissions;         /* PIN_PERM_* requested by the manifest */
     uint64_t _reserved[2];
 };
 #define PIN_LAUNCH_F_NONE 0
+#define PIN_LAUNCH_F_DUO  8u   /* two local copies with private DU1L link */
+#define PIN_LAUNCH_F_DUO_ALT 16u /* alternate Duo mode, requires DUO */
+#define PIN_LAUNCH_F_STAY    4u   /* shells: app_launch(NULL, "", PIN_LAUNCH_F_STAY) = keep me loaded behind what
+                                     I launch or resume ("off" as args ends it). 0 = it will: from then on a
+                                     successful app_launch / app_resume / suspend restore does not unload the
+                                     shell; the call returns 1 when the game has ended or been put away, and
+                                     pin_boot_info() says how (launch_reason, last_exit_code, last_app_id), as
+                                     a fresh start would have. Parked, the shell runs nothing and gets no
+                                     events. A kernel without it answers PIN_E_INVAL; the kernel may still
+                                     unload a parked shell when memory is short, and then starts it afresh. */
 #define PIN_LAUNCH_F_QUIT_OK 1u   /* rc9: the player agreed to quit the game that can't be suspended
                                      (QUIT_REQUEST + the save window, as Quit), then launch */
 
@@ -1232,7 +1308,7 @@ struct pin_suspend_entry {       /* app_suspend_list() (shell, apps.manage) */
                                          (e.g. to grey out a menu item); nothing happens */
 
 /* sys_open_page (rc6, any app): open the kernel's system mini-dash on a
- * page. The caller gets PIN_EV_PAUSED / PIN_EV_RESUMED around it, plus
+ * page. Live games get PIN_EV_INPUT_FOCUS. Blocking apps get PAUSED / RESUMED, plus
  * PIN_EV_NET_CHANGED if the network changed meanwhile. */
 #define PIN_SYSPAGE_HOME    0
 #define PIN_SYSPAGE_WIFI    1
@@ -1440,6 +1516,17 @@ struct pin_storage_migration {
     uint32_t reserved[6];
 };
 
+/* OS 7.2: input goes through pin_input.h. The three raw-ish input entries
+ * (event_poll, input_keys, input_pad) are libpin's; code that reaches them
+ * directly gets a deprecation warning. Old packages keep working (the
+ * entries stay). Define PIN_ALLOW_DIRECT_INPUT before including to silence
+ * it (an OS program that hosts others, a test). */
+#if defined(PIN_SDK_INTERNAL) || defined(PIN_ALLOW_DIRECT_INPUT) || !defined(__GNUC__)
+#define PIN_SDK_INPUT
+#else
+#define PIN_SDK_INPUT __attribute__((deprecated("read input through pin_input.h (OS 7.2); PIN_ALLOW_DIRECT_INPUT silences this")))
+#endif
+
 struct pin_abi {
     uint32_t abi_major;           /* == major requested */
     uint32_t abi_minor;           /* PIN_ABI_MINOR of the kernel */
@@ -1475,8 +1562,8 @@ struct pin_abi {
     int     (*display_wait_vsync)(uint64_t *vblank_count);         /* blocks until the next vblank */
 
     /* --- events / input --- */
-    int     (*event_poll)(struct pin_event *out, uint32_t max);    /* -> number written (0 = none) */
-    int     (*input_keys)(uint8_t state[32]);                      /* bit u = HID usage u held */
+    PIN_SDK_INPUT int (*event_poll)(struct pin_event *out, uint32_t max);    /* -> number written (0 = none) */
+    PIN_SDK_INPUT int (*input_keys)(uint8_t state[32]);                      /* bit u = HID usage u held */
 
     /* --- files --- */
     int     (*fs_open)(uint32_t root, const char *path, uint32_t flags);   /* -> fd >= 0 */
@@ -1556,7 +1643,7 @@ struct pin_abi {
                                                                       320x180); NULL pixels clears it */
 
     /* --- gamepads (rc4; any app) --- */
-    int     (*input_pad)(uint32_t slot, struct pin_pad_state *out); /* slot 0..7: 0 = ok (kind 0 = empty),
+    PIN_SDK_INPUT int (*input_pad)(uint32_t slot, struct pin_pad_state *out); /* slot 0..7: 0 = ok (kind 0 = empty),
                                                                        PIN_E_INVAL */
 
     /* --- remote tools (rc5; system) --- */
@@ -1756,6 +1843,10 @@ struct pin_abi {
      * background/overlay callers, PIN_E_INVAL for bad player/buffer/size. */
     int     (*input_player)(uint32_t player, struct pin_player_state *out);
 
+    /* rc18, entry151: any program. The newest played audio as Shadertoy's music
+     * texture (struct pin_audio_viz above). PIN_E_INVAL for a bad buffer/size. */
+    int     (*audio_viz_read)(struct pin_audio_viz *out);
+
     /* --- end of v1.0. Append new entries below this line only. --- */
 };
 
@@ -1765,7 +1856,7 @@ struct pin_abi {
  * -DPIN_ABI_MIN_MINOR=<n> (pin.json "build": {"abi_min_minor": n}); then
  * it asks only for minor n's table and MUST guard every newer entry with
  * PIN_ABI_HAS. docs/versioning.md. */
-#define PIN_ABI_SIZE_1_0 (16 + 8 * 151)
+#define PIN_ABI_SIZE_1_0 (16 + 8 * 152)
 #define PIN_ABI_SIZE_PASTE_(maj, min) PIN_ABI_SIZE_##maj##_##min
 #define PIN_ABI_SIZE_FOR(maj, min) PIN_ABI_SIZE_PASTE_(maj, min)
 
@@ -1782,7 +1873,7 @@ struct pin_abi {
 #endif
 PIN_ABI_ASSERT_SIZE(struct pin_elf_note_desc, 32);
 PIN_ABI_ASSERT_SIZE(struct pin_boot, 128);
-PIN_ABI_ASSERT_SIZE(struct pin_sys_info, 144);
+PIN_ABI_ASSERT_SIZE(struct pin_sys_info, 216);   /* 144 before OS 7.2: size in/out, so 144-byte callers still work */
 PIN_ABI_ASSERT_SIZE(struct pin_mem_region, 24);
 PIN_ABI_ASSERT_SIZE(struct pin_bo, 32);
 PIN_ABI_ASSERT_SIZE(struct pin_v3d_submit_cl, 72);
@@ -1827,6 +1918,7 @@ PIN_ABI_ASSERT_SIZE(struct pin_suspend_entry, 128);
 PIN_ABI_ASSERT_SIZE(struct pin_storage_device, 96);
 PIN_ABI_ASSERT_SIZE(struct pin_app_usage, 56);
 PIN_ABI_ASSERT_SIZE(struct pin_job_status, 144);
+PIN_ABI_ASSERT_SIZE(struct pin_audio_viz, 1072);
 PIN_ABI_ASSERT_SIZE(struct pin_storage_migration, 216);
 PIN_ABI_ASSERT_SIZE(struct pin_abi, PIN_ABI_SIZE_1_0);   /* = PIN_ABI_SIZE_1_<PIN_ABI_MINOR> */
 #undef PIN_ABI_ASSERT_SIZE

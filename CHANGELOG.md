@@ -14,6 +14,78 @@ are git tags `sdk-vX.Y.Z` (annotated). Rules: [docs/versioning.md](docs/versioni
 Until then the ABI is a draft (now **1.0-rc16**) and everything in flight
 (gamepads, audio, net, engines and the overlay tab, shells) goes into 1.0.
 
+### Added
+
+- Optional [pgl-gles](docs/gles.md) for programmable OpenGL ES on V3D.
+  Includes a C/C++ starter (`pin new --template 3d --graphics gles`),
+  an indexed two-pass sample and the Mesa driver build recipe. Uses the
+  existing GPU and display ABI.
+
+### Added (rc18: music visualisers; ABI entry 151)
+
+- **The SDK is `1.0.0-rc18`.** Entry 151 `audio_viz_read(struct pin_audio_viz *)`
+  and `<pinstant/pin_audio_viz.h>` (`pin_audio_viz_read`): what the console is
+  playing as Shadertoy's 512x2 music texture (512 spectrum bytes, 512 waveform
+  bytes), plus the media session's state and position. Any program; the FFT
+  runs on the caller's core. Older kernels: `PIN_E_NOSYS`. The table is 152
+  entries (1232 bytes); `tools/abi-check/abi-1.0-rc18.json`.
+- `pin.json` `build.abi_min_entries`: ask the loader for an older table (a slot
+  count) and guard newer entries with `PIN_ABI_HAS`, so a program built with
+  rc18 still runs on an rc17 kernel.
+- `pin shader`: the `audio` asset (engine v4, `format_api` 2). Shadertoy's
+  `music`, `musicstream` and `mic` inputs map to it. A package that reads it is
+  marked `"music_visualiser": true` for the "When music plays" screensaver
+  setting.
+- `pin shader --release` follows the publishing policy (2026-12-12): `license.basis`
+  `source` (stated in the shader) and `page-default` (Shadertoy's default CC BY-NC-SA,
+  nothing in the source) publish freely; only `page-only` (a non-default licence on the
+  page alone, e.g. "MIT") needs `license.author_confirmation`. Without `basis` the old
+  class rule applies. Non-commercial packages stay `free-only`. Test
+  `tests/host/pinshader_licence.py`.
+
+### Changed (store art: the hero is 16:9; no ABI change)
+
+- The `hero` is now **1920x1080 (16:9)**: from OS 7.2 it is the full-screen
+  background, scaled to fill with the crop anchored top right, so its focus
+  goes top right ([docs/packaging.md](docs/packaging.md#hero-and-screenshots-on-screen)).
+  `pin build` / `pin package` / `pinpkg` accept 1920x1080; an old 1920x620
+  hero still passes with a note. `pin art` draws 1920x1080 placeholders.
+- Screenshots: any aspect ratio (each side 360 to 3840) on the store; 16:9
+  1920x1080 recommended. They are fill-scaled (cropped, never stretched).
+
+### Added (transfer progress; optional side table PXF1, no ABI table change)
+
+- `<pinstant/pin_transfer.h>`: report a download, upload or install and the
+  console shows one small progress card in the toast corner, over games too
+  (title, bar, "12.4 of 48.0 MB · 1.3 MB/s · 27 s left"; several merge into
+  one; "Installed ..." or the error briefly at the end). The console works out
+  the smoothed speed and time left. libpinshell reports the shell's store
+  downloads, bridge installs and automatic updates through it; NULL (nothing
+  shown) on consoles without it.
+
+### Added (full C++ standard library, opt-in; no ABI change)
+
+- `build.cxx_stdlib: "libstdc++"` in `pin.json` compiles C++ against GNU
+  libstdc++ (GCC 11.4) and links the prebuilt `libstdc++.a` / `libgcc.a` /
+  `libgcc_eh.a` (`prebuilt/libstdcxx/`, unpacked on first use) plus
+  `libpinstdcxx` (glibc calls over the SDK libc). Single-threaded, "C" locale,
+  a `throw` terminates. docs/cxx-stdlib.md, sample `samples/hello-stdcxx`.
+  Projects without the key build as before.
+
+### Added (control hints; optional side table HNT1, no ABI table change)
+
+- `<pinstant/pin_hints.h>`: the console's standard control hints ("A Select
+  B Back") for the controller used last. Semantic actions (CONFIRM, BACK,
+  MENU, OPTIONS, TABS, PAGE, SCROLL, ...) and raw buttons become Xbox,
+  Nintendo (letters by position, layout swap honoured), PlayStation or
+  generic glyphs, or keyboard caps; `pin_hints_bar` draws a row in the
+  console's style through five drawing callbacks (libpin).
+  `pin_hints_query` reads OS 7's HNT1 side table (keyboard / mouse / pad,
+  family, swapped face buttons, a generation) and falls back to
+  `input_last_device` on older OSes. pinui: `pui_hint_bar`,
+  `pui_hints_generation`, `pui_hints_backend`. docs/control-hints.md;
+  tests/host/run_hints_test.sh draws every family.
+
 ### Added (engine settings; optional side table PES1, no ABI table change)
 
 - Manifest: engines may declare `settings` (up to 8 toggles, choices and
@@ -193,6 +265,20 @@ Until then the ABI is a draft (now **1.0-rc16**) and everything in flight
   bits of `pin_suspend_entry._reserved[0]`; events `PIN_EV_BACKGROUNDED` (43),
   `PIN_EV_FOREGROUNDED` (44), `PIN_EV_VIEW_CHANGED` (45) and `PIN_BG_*` are
   reserved for a game running under the dashboard. No console sends them yet.
+- **A game can keep running under the dashboard** (kernels with live run):
+  PLV1 `info` reports `PIN_LIVE_RUNNING`, `place` takes `PIN_LIVE_PLACE_REST`,
+  and the game is sent `PIN_EV_BACKGROUNDED`, `PIN_EV_VIEW_CHANGED` (the size
+  to render at) and `PIN_EV_FOREGROUNDED`. What a game should do with them,
+  and what it costs to ignore them: [docs/live-view.md](docs/live-view.md).
+- `pinctl burst`: a run of frames recorded by the console at its own flips.
+- pgl: `pgl_render_size(w, h)` draws the frame into fewer pixels of the same
+  buffers (`PGL_HAS_RENDER_SIZE`); the Quake port uses it to render small in
+  its card.
+- `pinctl reboot` / `deploy-os` save an open or held game first; `--no-save`.
+- Threads: `pin_threads_shared_core(t, on)` asks for the core shared with the
+  dashboard. On the next OS a game's workers run on one core unless it asks
+  (`cpu_count` 2, or 3 after asking); on OS 5 and earlier nothing changes.
+  The workers sample asks. No table change (`docs/threads-experimental.md`).
 - pgl: `pgl_plane_alpha` commits the frame plane with per-pixel alpha
   (`PGL_HAS_PLANE_ALPHA`).
 - Host test: `bash tests/host/run_live_view_test.sh`.

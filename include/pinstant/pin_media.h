@@ -7,7 +7,9 @@
  * docs/media-session.md).
  *
  *   struct pin_media_info mi = { .size = sizeof mi, .state = PIN_MEDIA_PLAYING,
- *       .caps = PIN_MEDIA_CAN_PAUSE | PIN_MEDIA_CAN_SEEK, .volume = -1 };
+ *       .caps = PIN_MEDIA_CAN_PAUSE | PIN_MEDIA_CAN_SEEK };
+ *   // The OS applies Media volume to all session owners. No volume
+ *   // capability, per-track gain or command handler is required.
  *   pin_media_set_text(mi.title, sizeof mi.title, "Track");
  *   mi.duration_ms = 215000; mi.position_ms = 0;
  *   pin_media_update(&mi);                    // again on every state / track change

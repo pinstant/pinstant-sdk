@@ -195,6 +195,14 @@ int main(int argc, char **argv)
                 printf("filter %s %s ->", sy, tg);
                 for (int i = 0; i < n && i < 16; i++) printf(" %s", ids[i]);
                 printf("\n");
+            } else if (!strcmp(s, "cart") && a + 2 < argc) {
+                const char *id = argv[a + 1], *want = argv[a + 2];
+                struct pinsys_engine e;
+                int pinned = 0, duo = 0;
+                int rc = !strcmp(want, "?") ? 0 : pinsys_game_set_engine(id, strcmp(want, "-") ? want : "");
+                int ok = !pinsys_game_engine(id, &e, &pinned, &duo);
+                printf("cart %d %s pinned=%d duo=%d\n", rc, ok ? e.id : "-", pinned, duo);
+                a += 2;
             } else if (!strcmp(s, "set") && a + 2 < argc) {        // set <format> <engine|->
                 int x = pinsys_format_set_default(argv[a + 1], strcmp(argv[a + 2], "-") ? argv[a + 2] : "");
                 printf("set %s %s -> %d %s\n", argv[a + 1], argv[a + 2], x, x ? pinsys_last_error() : "");

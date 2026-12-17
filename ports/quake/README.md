@@ -1,13 +1,52 @@
 # Quake for Pinstant
 
+The upstream source is [id Software's GLQuake](https://github.com/id-Software/Quake).
+See [LICENSE](LICENSE) for the engine licence.
+
+## Separate GLQuake engine
+
+Run `python3 ports/quake/package_engine.py` from the SDK root in Linux
+or WSL with the sibling kernel checkout, SDK LLVM tools, zstd and the
+[ARM toolchain](../../../kernel/ps101/README.md). This produces one local
+`dist/org.pinstant.engine.glquake-4.tar.zst` with original procedural
+media and no game data. The SDK builds both entries from the same
+staged pin.json, including snd_dma, snd_mem, snd_mix and snd_pin.
+
+| Runtime | Package member | Host interface |
+| --- | --- | --- |
+| Pi 400 | game.elf | AArch64 Pinstant ABI |
+| PS101 | slices/armv7/GLQUAKE.ARM | ARMv7 services v3 |
+
+The firmware builder extracts and checks its member before preparing a
+card. The PC64 and R40 profiles have no GLQuake runtime binding yet.
+The archive is a trusted local build. File hashes detect damage and do
+not authenticate third-party code.
+
+A `quake-pak` cart must supply `id1/pak0.pak` as its first content file. The separate
+vkQuake provider is maintained under `kni-pinstant/ports/vkquake`.
+
+## Renderer
+
+ARMv7 uses the fixed-function PGL path. AArch64 enables `PGL_QUAKE_MODERN`. Ordinary lightmapped
+surfaces use GPU vertex buffers, indexed triangle batches and a single
+[shader pair](src/world.frag) for texture and lighting. Sky, water, special
+lightmap modes, models and the HUD retain their existing paths. The shader
+header is checked in. See the [shader build instructions](../../tools/shaders/native/README.md)
+and [renderer comparison](test/renderers/README.md).
+
+## Bundled game
+
 id Software's Quake (1996), GLQuake renderer, running on the Pinstant SDK.
-It draws through pgl (the SDK's OpenGL 1.1 subset) on the V3D GPU at
+It draws through native pgl on the V3D GPU at
 1280x720, scaled to the screen by the HVS. Package id
-`com.idsoftware.quake`. Keyboard and mouse, sound through HDMI (the SDK
-audio stream), no network play.
+`com.idsoftware.quake`. Keyboard, mouse and controller support, HDMI sound.
+On OS 7.2, select Play Duo on the details page for local co-op or deathmatch. Assign a controller to Player 2. Open Home and go to Game. Press A or Enter on **Duo layout** to switch between **Side by side** and **Over and under** without restarting. Player 1 is on the left or top. Back returns to play and **Quit Duo** ends the session for both players.
 
 Controls: arrows or WASD move, Ctrl fires, Space or E jumps, Enter/Esc for
-menus. Home opens the system overlay.
+menus. Home opens the system overlay. On a controller use the left stick
+to move, right stick to look, A or LT to jump, B or RT to fire, X/RB and
+Y/LB to cycle items. Start opens the menu, D-pad navigates, A selects
+and B goes back.
 
 ## Licence
 
@@ -56,6 +95,9 @@ Build settings in `pin.json`: an explicit source list (the same list is in
 stack, and `"libs": ["pgl"]`. Set `QUAKE_HUD=1` to draw an FPS and GPU stats
 line over the frame.
 
+See the [renderer comparison](test/renderers/README.md) for the Pi 400
+timedemo, the experimental GLES backend and the 720p and 1080p results.
+
 ## How it is put together
 
 | File | Role |
@@ -66,7 +108,7 @@ line over the frame.
 | `src/in_pi.c` | Input driver: mouse look from `PIN_EV_MOUSE_MOVE` (buttons and wheel arrive as K_MOUSE / K_MWHEEL keys from `pin_glue.c`); keys arrive through `Sys_SendKeyEvents`. |
 | `src/snd_pin.c` | Sound driver: Quake's DMA-style ring (22050 Hz stereo) pushed to the SDK audio stream (`audio_open` / `audio_write` / `audio_queued`). Quake mixes `_snd_mixahead` (0.05 s here) ahead of the stream's play position, so about 50 ms stays queued and frames up to ~45 ms don't starve it. No audio output (DVI) = silent. `volume` and the menu's Sound Volume slider scale the mix; the system volume applies on top. |
 | `snd_dma.c`, `snd_mem.c`, `snd_mix.c` | id's mixer, unchanged except the 50 ms `_snd_mixahead` default (`PIN_SND`). Built with `USE_AUDIO=1`. |
-| `cd_null.c`, `net_loop.c`, `net_none.c` | No CD audio, single player only. |
+| `cd_null.c`, `net_loop.c`, `net_none.c` | No CD audio. Loopback for solo and the host, plus an optional Duo link. |
 
 Engine changes are marked `#ifdef PI400` (texture cache by name and checksum
 in `gl_draw.c`, status bar redraw in `sbar.c`, console log in `console.c`).

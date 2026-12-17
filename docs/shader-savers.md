@@ -5,7 +5,7 @@ settings, a licence block, and the SPIR-V compiled when the package is made. It 
 its own. One shared **shader engine** (`org.pinstant.engine.shader`, format `shadertoy`) draws it,
 through the same engine mechanism that runs ROMs (`making-an-engine.md`).
 
-Status: **not yet run on a console**. The engine is built on the SDK's Vulkan API (`vulkan.md`).
+The engine is built on the SDK's Vulkan API (`vulkan.md`).
 A shader package is an ordinary package. What keeps an unsettled one out of a store: `--release`
 refuses a licence that is not `confirmed`, `pinpub publish` refuses a package whose
 `license_terms.status` is not `confirmed`, and `"availability": "engine-test"` is never packaged.
@@ -30,7 +30,7 @@ the `glslang-tools` and `spirv-tools` packages.
   "format": 1,
   "id": "org.example.shader.thing", "title": "Thing", "version": 1, "description": "...",
   "source":  { "author": "name", "url": "https://www.shadertoy.com/view/XXXXXX", "retrieved": "2026-12-09" },
-  "license": { "spdx": "MIT", "class": "A", "status": "confirmed",
+  "license": { "spdx": "MIT", "class": "A", "basis": "source", "status": "confirmed",
                "source_header": "The MIT License / Copyright (c) 2020 name",
                "page_label": "MIT", "attribution": "\"Thing\" by name, https://...", "text": "LICENSE.txt" },
   "render":   { "width": 640, "height": 360, "upscale": "linear" },
@@ -61,8 +61,17 @@ X label contradicted by the header, `own` your own work); `status` is `confirmed
 `needs-author-confirmation` or `incomplete`.
 
 - Accepted licences: MIT, CC0-1.0, WTFPL, CC-BY-3.0/4.0, CC-BY-SA-3.0/4.0, CC-BY-NC-SA-3.0/4.0.
-- `--release` refuses a package whose status is not `confirmed`, and classes B, C and X unless
-  `license.author_confirmation` records who confirmed, when and where.
+- `license.basis` says where the shipped licence comes from (the publishing policy, 2026-12-12):
+  - `source`: the shader's own text states it (the header, or a note by the author);
+  - `page-default`: nothing in the source, and the page shows Shadertoy's default licence,
+    CC BY-NC-SA (3.0 or 4.0), which covers every shader that states none;
+  - `page-only`: only the page label says it, and it is not the default (for example "MIT" on
+    the page with nothing in the source);
+  - `own`: your own work.
+- `--release` refuses a package whose status is not `confirmed`. Of the accepted licences, only
+  `page-only` needs `license.author_confirmation` (who confirmed, when and where); `source`,
+  `page-default` and `own` publish as they are. A package without `basis` falls back to the
+  older rule: classes B, C and X need the confirmation.
 - The package manifest gets a `license_terms` object (attribution, author, source URL, date, both
   licence statements, class, `non_commercial`, `share_alike`, `attribution_required`, `price`) and
   the attribution line with the NC / SA terms at the end of the description.
@@ -85,6 +94,14 @@ shadertoy.com uses. Take the volume's size from `textureSize(iChannelN, 0)` on t
 as shaders on the site do; this engine also sets `iResolution` to it in that pass, which the site
 was not checked for).
 
+A buffer may set \`"size": [128, 128]\` for a fixed grid. Each dimension is an
+integer from 1 through 2048. The default follows the image resolution.
+\`iResolution\` in that pass and \`iChannelResolution\` in its consumers use the
+actual grid dimensions. A fixed grid stays allocated during image viewport
+changes. Use it for data such as a table of building heights. For feedback
+that follows screen pixels, omit \`size\`. Requires shader engine 0.4.2 or
+dashboard 33.0.9 for wallpaper. Older readers treat the grid as frame-sized.
+
 Order per frame is Shadertoy's: Buffer A, B, C, D, cubemap, volume, image. A pass reads **this
 frame's** output of passes that ran before it and **last frame's** output of itself and of later
 passes. In frame 0 every target is zero.
@@ -97,7 +114,14 @@ is allowed when every reader uses `nearest` (the console's GPU cannot filter 32-
 Engine assets (Shadertoy's stock inputs are not redistributed; these are the engine's own):
 `noise-rgba-256`, `noise-rgba-64`, `noise-grey-256`, `texture-abstract`,
 `texture-organic`, `font-atlas`, `noise3d-rgba-32`, `noise3d-grey-32` (3D), `cubemap-sky` (cube),
-`keyboard` (always all zero), `black`. Audio, video, webcam and microphone inputs do not exist.
+`keyboard` (always all zero), `black`, and `audio` (shader engine v4 and later): Shadertoy's
+music texture, 512x2, red only. Row 0 (sample at y 0.25) is the spectrum of what the console plays:
+512 bins from 0 to 12 kHz, WebAudio's bytes (-100..-30 dB, smoothed). Row 1 (y 0.75) is the
+newest 512 samples, 0.5 = silence. Shadertoy's `music`, `musicstream` and `mic` inputs become
+`audio` (`pin shader new` does this). `iChannelTime` of that channel is the playing track's
+position, and `iSampleRate` is 48000. A package that reads `audio` needs `format_api` 2. Its manifest
+gets `"music_visualiser": true` and the tag `visualiser` (override with `"music_visualiser"` in shader.json), so the
+screensaver setting "When music plays" can pick it. Video and webcam inputs do not exist.
 
 ### Settings
 
@@ -131,7 +155,7 @@ Anything else goes in `compat`: a list of exact find / replace edits with a reas
 
 The shader package's manifest has `"type": "app"`, `"category": "Screen savers"`,
 `"requires": {"format": "shadertoy", "format_api": 1}` and `"content": ["shader/shader.pshd"]`.
-It shows up in Settings > Screensaver once the engine is installed. The kernel starts the engine in
+It shows up in Settings > Shaders once the engine is installed. The kernel starts the engine in
 the screensaver slot with the shader package as its game folder and the shader package's own data
 folder as its save folder: the pipeline cache the driver builds on first run is kept there
 (`.cache/pipeline-cache.bin`; `.cache/` is never cloud-synced, see `files-and-saves.md`), so

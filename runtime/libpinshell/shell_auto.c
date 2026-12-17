@@ -12,6 +12,7 @@
 #include <pinstant/pinsys.h>
 #include <pinstant/pin_auto_update.h>
 #include <pinstant/pin_version.h>
+#include <pinstant/pin_transfer.h>
 #include "pinshell_int.h"
 #include "pinsys_int.h"
 #define A (__pin_abi)
@@ -37,7 +38,7 @@ static void cancel(void)
     if(U.state>=AS_DOWNLOAD)A->fs_remove(PIN_ROOT_CARD,PART);
     free(U.meta);U.meta=0;U.used=0;U.state=AS_NONE;U.progress=-1;
 }
-void pin_shell_auto_games_pause(void){if(U.state)pin_log("auto games: paused %s before launch",U.id);U.paused=1;cancel();}
+void pin_shell_auto_games_pause(void){pin_shell_work_stop();/* a game comes to the front: it may want the worker session */if(U.state)pin_log("auto games: paused %s before launch",U.id);U.paused=1;cancel();}
 void pin_shell_auto_games_resume(void){U.paused=0;U.next=psa_now_ms()+1000;U.cursor=0;}
 void pin_shell_auto_games_idle(int on){U.idle=!!on;if(!on)cancel();}
 void pin_shell_auto_games_set(int on){U.enabled=!!on;pin_log("auto games: %s",on?"enabled":"disabled");if(!on)cancel();else U.next=psa_now_ms()+5000;}
@@ -143,6 +144,10 @@ static int parse_detail(json_tok_t *t,int n)
         if(json_get_int(U.meta,t,n,o,"size",&sz)||sz<=0||sz>PACKAGE_MAX||(json_get_str(U.meta,t,n,o,"sha256",U.expected_sha,sizeof U.expected_sha)||strlen(U.expected_sha)!=64))return -1;
         U.to=(int)v;U.expected_size=(uint64_t)sz;}
     if(U.to==U.from)return 1;
+    /* Reading every suspend header costs tens of milliseconds on SD.
+     * Check only when the catalog identifies a real update, before staging.
+     * AS_COMMIT still checks again in case a snapshot appeared meanwhile. */
+    if(!snapshot_safe(U.id,U.engine)){U.skip_reason="suspended or unknown";return 1;}
     pin_log("auto games: %s v%d -> v%d (%s)",U.id,U.from,U.to,U.channel);
     snprintf(U.headers,sizeof U.headers,"X-Pinstant-ABI: %u.%u\r\nX-Pinstant-Channel: %s\r\n",A->abi_major,A->abi_minor,U.channel);
     U.skip_reason="base manifest";
@@ -175,7 +180,7 @@ static int candidate(void)
     if(!U.cursor)ps_bridge_sweep_begin(); /* bridged games: once a day per bridge (shell_bridge.c) */
     if(pin_shell_app_get(U.cursor++,&app)||(strcmp(app.type,"game")&&strcmp(app.type,"engine")&&strcmp(app.type,"app")&&strcmp(app.type,"bridge"))||!auto_id_ok(app.id))return 0;
     U.ordinary=!strcmp(app.type,"app");
-    U.engine=!strcmp(app.type,"engine");if(!snapshot_safe(app.id,U.engine))return 0;
+    U.engine=!strcmp(app.type,"engine");
     if(!strcmp(app.type,"engine")){
         int needed=0;for(int i=0;i<pin_shell_app_count();i++){
             struct pin_app_info game;if(pin_shell_app_get(i,&game)||strcmp(game.type,"game")||!game.format[0])continue;
@@ -197,9 +202,30 @@ static int candidate(void)
     pin_log("auto games: checking %s v%d",U.id,U.from);
     return get(path,AS_DETAIL)<0?-1:1;
 }
+/* The console's transfer card (pin_transfer.h): an update past its checks
+ * shows "Downloading Doom v5", then installing and "Installed". One that is
+ * deferred or skipped just goes (no error toast, as above). */
+static int auto_committed;
+static void auto_xfer(uint64_t now)
+{
+    static int on;static uint64_t at;static char title[48];
+    const uint32_t id=0x41555431u; /* "AUT1": one automatic update at a time */
+    if(U.state>=AS_DOWNLOAD&&U.state<=AS_COMMIT){
+        if(!on){on=1;at=0;snprintf(title,sizeof title,"%.36s v%d",U.title,U.to);}
+        if(now-at<250)return;at=now;
+        if(U.state==AS_DOWNLOAD)ps_xfer(id,PIN_XFER_DOWNLOAD,PIN_XFER_RUNNING,0,U.bytes,U.total,title,0);
+        else ps_xfer(id,PIN_XFER_INSTALL,PIN_XFER_RUNNING,PIN_XFER_F_STEPS,U.state==AS_STAGE&&U.progress>0?(uint64_t)U.progress:0,
+                     U.state==AS_STAGE?1000:0,title,U.state==AS_HASH?"Checking...":0);
+    }else if(on){
+        on=0;ps_xfer(id,PIN_XFER_INSTALL,auto_committed?PIN_XFER_DONE:PIN_XFER_GONE,PIN_XFER_F_STEPS,1000,1000,title,
+                     auto_committed?"Updated automatically":0);
+    }
+    auto_committed=0;
+}
 void ps_auto_poll(void)
 {
     uint64_t now=psa_now_ms();
+    auto_xfer(now);
     if(!safe()){if(U.state)cancel();return;}
     if(U.state&&!identity())goto fail;
     if(!U.state){
@@ -217,7 +243,7 @@ void ps_auto_poll(void)
         uint8_t digest[32];char hex[65];sha256_final(&U.hash,digest);sha256_hex(digest,hex);int e=A->fs_close(U.fd);U.fd=-1;
         if(e<0)goto fail;if(strcmp(hex,U.sha)||pinsys_auto_stage_package(U.stage,PART,U.to)<0)goto skip;U.state=AS_STAGE;return;
     }
-    if(U.state==AS_COMMIT){if(!safe()||!disk_identity()||!snapshot_safe(U.id,U.engine)||pinsys_auto_stage_commit(U.stage)<0)goto fail;pin_log("auto games: committed %s v%d",U.id,U.to);ps_bridge_forget(U.id);cancel();ps_apps_rescan();U.next=now+1000;return;}
+    if(U.state==AS_COMMIT){if(!safe()||!disk_identity()||!snapshot_safe(U.id,U.engine)||pinsys_auto_stage_commit(U.stage)<0)goto fail;pin_log("auto games: committed %s v%d",U.id,U.to);ps_bridge_forget(U.id);cancel();auto_committed=1;ps_apps_rescan();U.next=now+1000;return;}
     if(!U.done)return;
     if(U.error)goto fail;
     if(U.state==AS_DOWNLOAD){int e=A->fs_sync(U.fd),c=A->fs_close(U.fd);U.fd=-1;if(e<0||c<0||U.bytes!=U.total)goto fail;

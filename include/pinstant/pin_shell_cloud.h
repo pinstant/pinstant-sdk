@@ -132,6 +132,17 @@ int  pin_shell_cloud_resolve(const char *game_id, int keep);
  * reads the card: 37 ms on a Pi 400); calling this again (with 1) looks at
  * once, for a shell that knows a suspend may just have been made. */
 void pin_shell_cloud_auto(int on);
+/* OS 7.1, a lazy shell: the card's snapshots (for the conflicts and the
+ * automatic look) are read on one of the shell's workers instead of in the
+ * caller's frame. pin_shell_cloud_conflicts then answers from the last
+ * complete read (0 until the first is in); pin_shell_cloud_rescan asks for a
+ * new read (when something may have changed them: an install, a suspend);
+ * pin_shell_cloud_scan_generation moves when a read has come in. rescan
+ * returns 0 when the shell is not lazy (conflicts read the card at once). */
+#define PIN_SHELL_HAS_CLOUD_LAZY 1
+void     pin_shell_cloud_lazy(int on);
+int      pin_shell_cloud_rescan(void);
+uint32_t pin_shell_cloud_scan_generation(void);
 
 /* This console's name in the cloud ("Living room"); kept on the card. */
 int  pin_shell_cloud_set_name(const char *name);

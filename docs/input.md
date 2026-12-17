@@ -30,7 +30,8 @@ while (!pin_quit_requested()) {
 | `int pin_key_pressed(int hid)` | The key went down since the previous `pin_input_update()`. |
 | `int pin_key_released(int hid)` | The key went up since the previous `pin_input_update()`. |
 | `int pin_quit_requested(void)` | `PIN_EV_QUIT_REQUEST` or `PIN_EV_CARD_REMOVED` arrived. Save and return from `pin_main`. |
-| `int pin_paused(void)` | Between `PIN_EV_PAUSED` and `PIN_EV_RESUMED` (the system overlay is open). |
+| `void pin_set_pause_on_minidash(int enabled)` | Opt into a simulation pause while the mini-dash owns input. Default off. |
+| `int pin_paused(void)` | True during a system pause or an opted-in mini-dash pause. |
 | `int pin_input_poll(struct pin_event *ev)` | Raw events: returns 1 and fills `*ev`, or 0 when none are left. Events read here also update the key state. It does not call the hook or `pin_yield()`. |
 | `int pin_key_to_ascii(int hid, int shift)` | ASCII for a key (US layout), using `shift`; 0 if none. Letters, digits, punctuation, Enter (`\n`), Escape, Backspace, Tab, Space. |
 | `void (*pin_input_event_hook)(const struct pin_event *ev)` | Optional callback for every event `pin_input_update()` drains. |
@@ -42,9 +43,33 @@ while (!pin_quit_requested()) {
 Use either `pin_input_update()` or a `pin_input_poll()` loop each frame. If you
 mix them in one frame you get edges per call.
 
-When `PIN_EV_PAUSED` arrives, libpin releases all held keys (the overlay had
-the keyboard). Edges are bit flags per frame, so a key pressed and released
-within one frame shows as both pressed and released.
+## Choosing whether to pause gameplay
+
+Home gives the mini-dash control of the keyboard and pads. Games and engines
+continue running by default. To pause a single-player simulation while the
+panel is open, call `pin_set_pause_on_minidash(1)` once at startup. The
+Triangle sample uses **P** to switch this choice at runtime.
+
+```c
+pin_set_pause_on_minidash(1);
+for (;;) {
+    pin_input_update();
+    if (pin_save_requested()) save_game();
+    if (pin_quit_requested()) break;
+    if (!pin_paused() && !pin_suspending()) simulate_frame();
+    draw_and_present();
+}
+```
+
+The setter changes the result of `pin_paused()` immediately based on the
+last focus event processed by either input API. Passing 0 restores live
+play. A real system pause still takes precedence. Keep any player-controlled
+pause separate so closing the panel cannot undo it. Keep the frame clock
+current to avoid simulating the paused interval on return. Games that run
+simulation on workers must pass the pause decision to those workers.
+
+Focus changes clear held controls and edges. During ordinary play a key
+pressed and released in one frame sets both edges.
 
 ## Key codes
 
@@ -176,7 +201,8 @@ These arrive in the same queue. The full rules are in
 
 | Event | `value` | Do this |
 |---|---|---|
-| `PIN_EV_PAUSED` | | Stop game time, mute. Your next present/vsync blocks until resumed. |
+| `PIN_EV_INPUT_FOCUS` | 0 on open, 1 on close | Clear held actions and keep presenting. |
+| `PIN_EV_PAUSED` | | Stop game time for a system pause. |
 | `PIN_EV_RESUMED` | µs spent paused/suspended | Resync timers. |
 | `PIN_EV_QUIT_REQUEST` | grace period in ms | Save and exit before it runs out. |
 | `PIN_EV_SUSPENDING` | | Flush saves now; you may never resume. |

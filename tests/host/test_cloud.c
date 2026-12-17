@@ -113,6 +113,19 @@ static void write_snapshot(const char *id, int64_t created, size_t payload, int 
     fclose(f);
 }
 
+// CLOUD_LAZY: the snapshots are read by a job (pin_shell_cloud_lazy); a
+// fresh read is asked for and waited on before the conflicts are looked at.
+static int conflicts(struct pin_cloud_conflict *cf, int n)
+{
+#ifdef CLOUD_LAZY
+    uint32_t g = pin_shell_cloud_scan_generation();
+    pin_shell_cloud_rescan();
+    DWORD t0 = GetTickCount();
+    while (pin_shell_cloud_scan_generation() == g && GetTickCount() - t0 < 5000) { pin_shell_poll(); Sleep(1); }
+#endif
+    return pin_shell_cloud_conflicts(cf, n);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) { fprintf(stderr, "usage: test_cloud <card>\n"); return 2; }
@@ -126,6 +139,10 @@ int main(int argc, char **argv)
     a->app_suspend_import = t_import;
     struct pin_cloud_info i;
     struct pin_cloud_suspend e;
+#ifdef CLOUD_LAZY
+    pin_shell_cloud_lazy(1);
+    printf("cloud: lazy (snapshots read by a job)\n");
+#endif
     pin_shell_poll();
 
     printf("cloud: list\n");
@@ -237,7 +254,7 @@ int main(int argc, char **argv)
     while (!(i.automatic && i.state == PIN_CLOUD_CONFLICT) && GetTickCount() - t1 < 20000);
     check(i.state == PIN_CLOUD_CONFLICT, "automatic upload: CONFLICT");
     struct pin_cloud_conflict cf[4];
-    check(pin_shell_cloud_conflicts(cf, 4) == 1 && !strcmp(cf[0].game_id, "org.test.alpha") && cf[0].here_created == 4000 &&
+    check(conflicts(cf, 4) == 1 && !strcmp(cf[0].game_id, "org.test.alpha") && cf[0].here_created == 4000 &&
           !strcmp(cf[0].here_name, "Living room") && cf[0].cloud_rev == 5 && cf[0].cloud_created == 1500 &&
           !strcmp(cf[0].cloud_name, "Bedroom") && !strcmp(cf[0].title, "Alpha"), "the conflict waits for the player: both suspends");
     t1 = GetTickCount();
@@ -248,17 +265,17 @@ int main(int argc, char **argv)
     st = wait_done(&i, 30000);
     if (i.op == PIN_CLOUD_OP_LIST && st == PIN_CLOUD_DONE) st = wait_done(&i, 30000);
     check(st == PIN_CLOUD_DONE && i.op == PIN_CLOUD_OP_DOWNLOAD && i.rev == 5 && imports == 3, "downloaded rev 5");
-    check(pin_shell_cloud_conflicts(0, 0) == 0, "conflict settled");
+    check(conflicts(0, 0) == 0, "conflict settled");
     check(ctl("bump-alpha") == 200, "Bedroom again (rev 6)");
     write_snapshot("org.test.alpha", 5000, 200000, 5);
     pin_shell_cloud_auto(1);                              // the shell knows a suspend was made: look now, not at the next half minute
     t1 = GetTickCount();
     do { pin_shell_poll(); pin_shell_cloud_info(&i); Sleep(5); }
     while (!(i.automatic && i.state == PIN_CLOUD_CONFLICT) && GetTickCount() - t1 < 20000);
-    check(pin_shell_cloud_conflicts(cf, 4) == 1 && cf[0].cloud_rev == 6, "a second conflict");
+    check(conflicts(cf, 4) == 1 && cf[0].cloud_rev == 6, "a second conflict");
     check(pin_shell_cloud_resolve("org.test.alpha", PIN_CLOUD_KEEP_HERE) == 0, "the player keeps this console's");
     st = wait_done(&i, 30000);
-    check(st == PIN_CLOUD_DONE && i.rev == 7 && pin_shell_cloud_conflicts(0, 0) == 0, "uploaded as rev 7, settled");
+    check(st == PIN_CLOUD_DONE && i.rev == 7 && conflicts(0, 0) == 0, "uploaded as rev 7, settled");
     check(ctl("uploads-alpha-5") == 200, "no extra upload of the same bytes");
 
     printf("cloud: the save sync failing stops the download\n");

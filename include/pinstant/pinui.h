@@ -7,14 +7,14 @@
  * d-pad / arrows / stick (spatial: the nearest control in that direction)
  * and tells you when a control was activated (A / Enter).
  *
- *   struct pui_window win;  struct pui_theme th;  struct pui_input in;  struct pui ui;
+ *   struct pui_window win;  struct pui_theme th;  struct pui_input in;  struct pui ui = {0};
  *   pui_theme_system(&th);
  *   pui_window_open(&win, 640, 720);
  *   pui_input_reset(&in);
  *   for (;;) {
  *       struct pin_event ev;
- *       while (pin_abi()->event_poll(&ev, 1) == 1) pui_input_event(&in, &ev);
- *       if (in.quit || (in.nav & PUI_NAV_BACK)) break;
+ *       while (pin_input_poll(&ev)) pui_input_event(&in, &ev);
+ *       if (in.quit || pui_back(&ui, &in)) break;
  *       pui_begin(&ui, &win.canvas, &th, &in);
  *       pui_window_frame(&ui, "Title");
  *       if (pui_button(&ui, 1, 40, 120, 200, 64, "Hello", PUI_PRIMARY)) ...;
@@ -52,6 +52,14 @@ enum {
 #define PUI_THEME_DARK  0
 #define PUI_THEME_LIGHT 1
 #define PUI_THEME_REDUCE_MOTION 1u
+#define PUI_THEME_GLASS         2u   /* Settings > Theme > Glass is on (glass_blur says how blurred) */
+/* The console draws glass under this window: a blurred, dimmed copy of
+ * what is behind it, in the window's rounded rectangle (a modal app or a
+ * microapp, OS 7.2; or the mini-dash's own glass, in a tab). The window's
+ * background is then left clear: pui_window_frame() does that by itself,
+ * and pui_window_bg() is the fill for apps that paint their own. An app
+ * that must be opaque sets "window_glass": false in pin.json. */
+#define PUI_THEME_WINDOW_GLASS  4u
 struct pui_theme {
     uint32_t size;
     uint32_t mode;                   /* PUI_THEME_DARK / _LIGHT */
@@ -59,9 +67,10 @@ struct pui_theme {
     uint32_t radius;                 /* corner radius (px) */
     uint32_t focus_ring;             /* focus ring width (px) */
     uint32_t text_scale;             /* percent; 100 = design sizes */
-    uint32_t flags;                  /* PUI_THEME_REDUCE_MOTION */
+    uint32_t flags;                  /* PUI_THEME_REDUCE_MOTION, _GLASS, _WINDOW_GLASS */
     char     font[32];
-    uint32_t _reserved[2];
+    uint32_t glass_blur;             /* 0..30 (Settings > Theme > Glass blur; 0 = older console) */
+    uint32_t glass_dim;              /* 50..100 (Glass dim, dark theme; 0 = older console: 75) */
 };
 #define PUI_ACCENT_DEFAULT 0xA32258u /* Raspberry */
 void pui_theme_default(struct pui_theme *t, int mode, uint32_t accent_rgb);
@@ -84,7 +93,7 @@ void pui_rrect(struct pui_canvas *c, int x, int y, int w, int h, int r, uint32_t
 void pui_ring(struct pui_canvas *c, int x, int y, int w, int h, int r, int thick, uint32_t argb); /* outline */
 
 enum { PUI_FONT_CAPTION = 0, PUI_FONT_BODY, PUI_FONT_TITLE, PUI_FONT_DISPLAY, PUI_FONT_COUNT };
-/* CAPTION 20 px, BODY 26, TITLE 36 (ASCII); DISPLAY 72 (digits . , : + - = % ( ) / * and "Error inf"). */
+/* CAPTION 20 px, BODY 26, TITLE 36 (UTF-8: ASCII, Latin-1, OE oe Y-diaeresis, euro, bullet, ellipsis); DISPLAY 72 (digits . , : + - = % ( ) / * and "Error inf"). */
 int  pui_text(struct pui_canvas *c, int font, int x, int baseline, const char *s, uint32_t argb);  /* width */
 int  pui_text_width(int font, const char *s);
 int  pui_font_ascent(int font);
@@ -135,28 +144,99 @@ struct pui {
     uint32_t focus;                  /* id of the focused control (0 = none yet) */
     uint32_t used;                   /* nav bits a control consumed this frame */
     int n;
-    struct { uint32_t id; int16_t x, y, w, h; } it[PUI_MAX_ITEMS];
+    struct { uint32_t id; int16_t x, y, w, h; int list; } it[PUI_MAX_ITEMS];
     int focus_seen;
+    uint32_t active_list;            /* owns directions until Back or focus changes */
+    int active_list_seen;
+    uint32_t list_from_top;       /* automatic entry, reset the row on its next draw */
+    int focus_from_above;         /* one-shot Down entry from an enclosing UI */
+    int control_below;            /* the host has another focus target below this view */
 };
 void     pui_begin(struct pui *u, struct pui_canvas *c, const struct pui_theme *t, struct pui_input *in);
 /* Moves the focus. 1 = it moved (draw again so the ring follows). */
 int      pui_end(struct pui *u);
+/* After pui_end, a compact tab may hand Up to pin_micro_tab_unfocus()
+ * only if neither a widget (e.g. a scrolling list) nor spatial focus used it. */
+static inline int pui_up_at_edge(const struct pui *u, int moved)
+{
+    return !moved && (u->in->nav & ~u->used & PUI_NAV_DIRS) == PUI_NAV_UP;
+}
 void     pui_set_focus(struct pui *u, uint32_t id);
 /* Window background (rounded, theme BG) with an optional title; returns the
  * y where content starts. */
 int      pui_window_frame(struct pui *u, const char *title);
+/* The window's background fill: clear (0) when the console draws glass
+ * under the window (PUI_THEME_WINDOW_GLASS), else the theme's BG. */
+uint32_t pui_window_bg(const struct pui *u);
 /* Focus ring around a box (theme accent-hi, with the gap colour inside). */
 void     pui_focus_ring(struct pui *u, int x, int y, int w, int h, int r);
 /* Controls: id != 0, unique. Return 1 when activated this frame. */
 int      pui_button(struct pui *u, uint32_t id, int x, int y, int w, int h, const char *label, uint32_t flags);
 int      pui_button_font(struct pui *u, uint32_t id, int x, int y, int w, int h, const char *label, uint32_t flags, int font);
-/* Vertical list: up/down move *sel (and scroll *top) while focused;
- * returns the activated index or -1. */
+/* Call before handling page Back. An active list consumes the first Back
+ * and keeps focus on its outline. Returns true only for a page Back. */
+int      pui_back(struct pui *u, struct pui_input *in);
+/* Register a custom list and return only its row input. Draw the container
+ * ring when focused but inactive, the row highlight only when active.
+ * n <= 0 prevents entry. A loading view may keep an existing activation. */
+uint32_t pui_list_input(struct pui *u, uint32_t id, int x, int y, int w, int h, int n, int *sel);
+static inline int pui_list_active(const struct pui *u, uint32_t id)
+{
+    return id && u->focus == id && u->active_list == id;
+}
+/* Vertical list. Focus alone leaves directions to spatial navigation.
+ * Confirm enters, as does Down into the bottom control. Confirm then
+ * chooses a row. Directions beyond the rows return to spatial focus.
+ * Back leaves the list without losing *sel or *top. Returns a choice or -1. */
 int      pui_list(struct pui *u, uint32_t id, int x, int y, int w, int h, int row_h,
                   const char *const *items, int n, int *sel, int *top);
 /* One-line text field: typing appends, Erase/Backspace deletes. Returns 1
  * if buf changed. */
 int      pui_field(struct pui *u, uint32_t id, int x, int y, int w, int h, char *buf, int cap, const char *placeholder);
+
+/* ---------------------------------------------------------------- text fields */
+/* A text field that brings up a keyboard by itself (docs/on-screen-keyboard.md).
+ * Focused, a physical keyboard types into it directly (Enter = done). Activated
+ * (A, Enter, a click) after a pad or a pointer was used last, it opens the OS
+ * on-screen keyboard (OSK1, pin_osk.h) over the app: buf follows every edit.
+ * On an older OS pinui draws its own keyboard at the bottom of the canvas
+ * (pui_end draws it, over everything) and takes the input while it is up.
+ * Text is UTF-8. One keyboard at a time. Returns PUI_FIELD_* bits. */
+#define PUI_FIELD_CHANGED 1u           /* buf changed this frame */
+#define PUI_FIELD_DONE    2u           /* finished with Done / Search / Enter: act on it */
+#define PUI_FIELD_CANCEL  4u           /* Cancel / B: buf is back to what it was */
+#define PUI_FIELD_EDITING 8u           /* a keyboard is editing it now */
+struct pui_field_opts {
+    const char *title;                 /* the keyboard's heading (default: the placeholder) */
+    uint32_t kind;                     /* PIN_OSK_TEXT / _SEARCH / _NUMBER / _URL / _EMAIL / _PASSWORD (pin_osk.h) */
+    uint32_t flags;                    /* PIN_OSK_F_* to add (PIN_OSK_F_PREVIEW is on unless PUI_FIELD_NO_PREVIEW) */
+    int max_len;                       /* characters; 0 = what fits in cap */
+};
+#define PUI_FIELD_NO_PREVIEW 0x80000000u   /* in flags: the field stays visible above the keyboard */
+unsigned pui_text_field(struct pui *u, uint32_t id, int x, int y, int w, int h, char *buf, int cap,
+                        const char *placeholder, const struct pui_field_opts *o);
+/* Activate field id on its next draw, as if A were pressed on it (focus it;
+ * with a pad, open the keyboard): for a "Search..." row that leads to a field. */
+void     pui_text_field_activate(uint32_t id);
+/* 1 while a keyboard (the OS's or pinui's own) is editing one of this app's fields. */
+int      pui_keyboard_up(void);
+/* Close it now (no DONE / CANCEL), e.g. when leaving the page. */
+void     pui_keyboard_close(void);
+
+/* ---------------------------------------------------------------- control hints */
+/* The console's standard hint row (pin_hints.h, docs/control-hints.md):
+ * glyphs for the controller used last, in the console's style. x is the
+ * left edge (or with PIN_HINTS_RIGHT the right edge), cy the row's centre.
+ * Returns the far end. Redraw when pui_hints_generation() changes.
+ * PUI_HINTS_CENTRE: x is the row's centre (then returns its left end). */
+#define PUI_HINTS_CENTRE 0x100u
+struct pin_hint;
+struct pin_hints_draw;
+int      pui_list_hint_bar(struct pui *u, uint32_t id, int x, int cy, const struct pin_hint *h, int n, unsigned flags);
+int      pui_hint_bar(struct pui *u, int x, int cy, const struct pin_hint *h, int n, unsigned flags);
+uint32_t pui_hints_generation(void);
+/* pin_hints_glyph / pin_hints_bar drawing onto a canvas. */
+void     pui_hints_backend(struct pin_hints_draw *d, struct pui_canvas *c);
 
 /* ---------------------------------------------------------------- window */
 /* (console only) An ARGB window of w x h: drawn into canvas (cached RAM),

@@ -1,0 +1,263 @@
+{
+  "sdk_min": "1.0.0-rc18",
+  "manifest": {
+    "id": "org.pinstant.engine.doomgeneric",
+    "type": "engine",
+    "title": "doomgeneric",
+    "version": 1,
+    "version_name": "1.0 (e257a09)",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant"
+    },
+    "category": "Engines",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 16
+    },
+    "description": "doomgeneric runs Doom-engine games (IWAD files: DOOM, DOOM II, Freedoom...). Based on Chocolate Doom and id Software's Doom source. Single player, software-rendered at 320x200 and shown 4:3 with sharp pixel scaling, 35 Hz game tics. Gamepad: left stick moves and strafes, right stick turns, RT or Y fires, LT holds strafe, A or X use, B or L3 toggle run, LB/RB change weapon, Select automap, Start menu; menus and savegame names work on the pad. Keyboard: arrows or WASD move, Ctrl fire, Space or E use, Shift run, Alt strafe, 1-7 weapons, Tab map, Enter/Esc menus. Engine settings: turn speed, stick dead zone, always run, picture shape. Saves and settings go to each game's own save folder. Native sound effects and GENMIDI OPL3 music through HDMI. Source: GPL-2.0.",
+    "license": "GPL-2.0-only",
+    "license_note": "No game data is included. Each WAD is a separate game under its own terms.",
+    "third_party": [
+      {
+        "name": "DOOM source code",
+        "license": "GPL-2.0-or-later",
+        "copyright": "(C) 1993-1996 id Software, Inc.",
+        "url": "https://github.com/id-Software/DOOM"
+      },
+      {
+        "name": "Chocolate Doom",
+        "license": "GPL-2.0-or-later",
+        "version": "a2dfd51fcc00d272dc8a17a97ccd6683333ff4ea",
+        "copyright": "(C) 2005-2014 Simon Howard and contributors",
+        "url": "https://github.com/chocolate-doom/chocolate-doom"
+      },
+      {
+        "name": "doomgeneric",
+        "license": "GPL-2.0-or-later",
+        "version": "e257a09527062bfb986b6e5e0780839b6cbd5b71",
+        "copyright": "ozkl and contributors",
+        "url": "https://github.com/ozkl/doomgeneric"
+      },
+      {
+        "name": "Nuked OPL3",
+        "license": "LGPL-2.1-or-later",
+        "version": "765ec962e473aeb767e4cba74ffdc8f588ffbfe8",
+        "copyright": "(C) 2013-2020 Nuke.YKT",
+        "url": "https://github.com/nukeykt/Nuked-OPL3"
+      },
+      {
+        "name": "Pinstant SDK",
+        "license": "MIT",
+        "copyright": "(c) 2026 The Pinstant SDK authors"
+      }
+    ],
+    "links": [
+      {
+        "type": "source",
+        "url": "https://pinstant.ezmuze.co.uk/files/source/os-7.3.0/SOURCE.md",
+        "label": "Pinstant port source (7.3.0)"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/ozkl/doomgeneric",
+        "label": "doomgeneric upstream"
+      },
+      {
+        "type": "website",
+        "url": "https://github.com/chocolate-doom/chocolate-doom",
+        "label": "Chocolate Doom upstream"
+      },
+      {
+        "type": "website",
+        "label": "GNU GPL version 2",
+        "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
+      }
+    ],
+    "settings": [
+      {
+        "id": "turn_speed",
+        "label": "Turn speed (right stick)",
+        "type": "range",
+        "min": 1,
+        "max": 10,
+        "step": 1,
+        "default": 5
+      },
+      {
+        "id": "dead_zone",
+        "label": "Stick dead zone (%)",
+        "type": "range",
+        "min": 0,
+        "max": 40,
+        "step": 5,
+        "default": 15
+      },
+      {
+        "id": "always_run",
+        "label": "Always run",
+        "type": "toggle",
+        "default": true
+      },
+      {
+        "id": "aspect",
+        "label": "Picture shape",
+        "type": "choice",
+        "options": [
+          {
+            "value": "4x3",
+            "label": "4:3 (original)"
+          },
+          {
+            "value": "square",
+            "label": "Square pixels"
+          },
+          {
+            "value": "stretch",
+            "label": "Stretch to fill"
+          }
+        ],
+        "default": "4x3"
+      }
+    ],
+    "provides": [
+      {
+        "format": "doom-wad",
+        "name": "Doom WAD",
+        "extensions": [
+          ".wad"
+        ],
+        "format_api": 1,
+        "kind": "runtime"
+      }
+    ],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png"
+    },
+    "tags": [
+      "fps",
+      "retro"
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/dummy.c",
+      "src/am_map.c",
+      "src/doomdef.c",
+      "src/doomstat.c",
+      "src/dstrings.c",
+      "src/d_event.c",
+      "src/d_items.c",
+      "src/d_iwad.c",
+      "src/d_loop.c",
+      "src/d_main.c",
+      "src/d_mode.c",
+      "src/d_net.c",
+      "src/f_finale.c",
+      "src/f_wipe.c",
+      "src/g_game.c",
+      "src/hu_lib.c",
+      "src/hu_stuff.c",
+      "src/info.c",
+      "src/i_cdmus.c",
+      "src/i_endoom.c",
+      "src/i_joystick.c",
+      "src/i_scale.c",
+      "src/i_sound.c",
+      "src/i_system.c",
+      "src/i_timer.c",
+      "src/memio.c",
+      "src/m_argv.c",
+      "src/m_bbox.c",
+      "src/m_cheat.c",
+      "src/m_config.c",
+      "src/m_controls.c",
+      "src/m_fixed.c",
+      "src/m_menu.c",
+      "src/m_misc.c",
+      "src/m_random.c",
+      "src/p_ceilng.c",
+      "src/p_doors.c",
+      "src/p_enemy.c",
+      "src/p_floor.c",
+      "src/p_inter.c",
+      "src/p_lights.c",
+      "src/p_map.c",
+      "src/p_maputl.c",
+      "src/p_mobj.c",
+      "src/p_plats.c",
+      "src/p_pspr.c",
+      "src/p_saveg.c",
+      "src/p_setup.c",
+      "src/p_sight.c",
+      "src/p_spec.c",
+      "src/p_switch.c",
+      "src/p_telept.c",
+      "src/p_tick.c",
+      "src/p_user.c",
+      "src/r_bsp.c",
+      "src/r_data.c",
+      "src/r_draw.c",
+      "src/r_main.c",
+      "src/r_plane.c",
+      "src/r_segs.c",
+      "src/r_sky.c",
+      "src/r_things.c",
+      "src/sha1.c",
+      "src/sounds.c",
+      "src/statdump.c",
+      "src/st_lib.c",
+      "src/st_stuff.c",
+      "src/s_sound.c",
+      "src/tables.c",
+      "src/v_video.c",
+      "src/wi_stuff.c",
+      "src/w_checksum.c",
+      "src/w_file.c",
+      "src/w_main.c",
+      "src/w_wad.c",
+      "src/z_zone.c",
+      "src/w_file_stdc.c",
+      "src/i_input.c",
+      "src/i_video.c",
+      "src/doomgeneric.c",
+      "src/i_pin.c",
+      "src/i_pin_sound.c",
+      "src/mus2mid.c",
+      "src/opl/i_oplmusic.c",
+      "src/opl/pin_midifile.c",
+      "src/opl/pin_opl.c",
+      "src/opl/opl3.c"
+    ],
+    "include": [
+      "src/compat",
+      "src",
+      "src/opl"
+    ],
+    "libs": [],
+    "defines": [
+      "PI400",
+      "DOOMGENERIC_RESX=320",
+      "DOOMGENERIC_RESY=200",
+      "FEATURE_SOUND=1"
+    ],
+    "cflags": [
+      "-fcommon",
+      "-fno-strict-aliasing",
+      "-fwrapv",
+      "-w"
+    ],
+    "stack_size": 1048576,
+    "data": [],
+    "licenses": [
+      "LICENSE",
+      "src/opl/Nuked-OPL3-LGPL-2.1.txt",
+      "src/opl/chocolate-doom.UPSTREAM",
+      "src/opl/nukeykt.UPSTREAM",
+      "src/UPSTREAM"
+    ]
+  }
+}

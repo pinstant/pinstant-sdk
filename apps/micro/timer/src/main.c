@@ -110,7 +110,7 @@ int pin_main(int argc, char **argv)
     pui_set_focus(&ui, ID_GO);
     for (;;) {
         struct pin_event ev;
-        while (pin_abi()->event_poll(&ev, 1) == 1) pui_input_event(&in, &ev);
+        while (pin_input_poll(&ev)) pui_input_event(&in, &ev);   /* pin_input.h (OS 7.2: input through the SDK) */
         if (in.quit || (in.nav & PUI_NAV_BACK)) break;
         uint64_t now = pin_time_us();
         if (in.changed) {

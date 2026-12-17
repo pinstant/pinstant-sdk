@@ -94,7 +94,9 @@ libpin keeps it for you: `pin_boot_info()`, `pin_game_id()`.
 Section `.note.pinstant`, name `"Pinstant"`, type `PIN_NOTE_TYPE_ABI` (1),
 descriptor `struct pin_elf_note_desc` (32 bytes): `abi_major`,
 `abi_min_size` (the table size the program needs: `sizeof(struct pin_abi)`,
-or `PIN_ABI_SIZE_1_<n>` when built with `build.abi_min_minor` = n; libpin
+or `PIN_ABI_SIZE_1_<n>` when built with `build.abi_min_minor` = n, or
+`16 + 8 * n` when built with `build.abi_min_entries` = n (draft ABI: run on
+kernels with at least n slots and guard newer entries with `PIN_ABI_HAS`); libpin
 asks `get_abi` for the same size), `stack_size`
 (information), `flags` (0), `sdk_version[16]`. `pin build` adds it.
 
@@ -199,11 +201,12 @@ more than `display_info` reports.
 | `PIN_EV_DEVICE_ADDED` (16), `DEVICE_REMOVED` (17) | | `device` = id; pads: slot + 1 and `code` = `PIN_PAD_KIND_*` |
 | `PIN_EV_QUIT_REQUEST` (32) | grace ms | save and exit |
 | `PIN_EV_CARD_REMOVED` (33) | | exit |
-| `PIN_EV_PAUSED` (34) | | overlay open; next present/vsync blocks |
+| `PIN_EV_PAUSED` (34) | | System pause for a blocking app. |
 | `PIN_EV_RESUMED` (35) | µs paused/suspended | |
 | `PIN_EV_SUSPENDING` (36) | | flush saves now |
 | `PIN_EV_OVERLAY_ACTIVATE` (37) | slot (SLOTS items) | `code` = item id; `value2` = `PIN_OVSLOT_SAVE/LOAD/DELETE` |
 | `PIN_EV_OVERLAY_CHANGE` (38) | new value | `code` = item id |
+| `PIN_EV_INPUT_FOCUS` (46) | 0 on open, 1 on close | Games and engines keep presenting while the mini-dash owns input. |
 | `PIN_EV_CARD_CHANGED` (48) | | `storage.all`: see `card_info` |
 | `PIN_EV_NET_CHANGED` (49) | | `net`: see `net_info` |
 | `PIN_EV_JOB_DONE` (50) | result | `storage.all`: format/adopt finished |
@@ -295,8 +298,8 @@ system sounds in.
   level you aim for: the queue is capped there, and `audio_write` takes
   only what fits. The kernel logs one line per program when it stops:
   `audio: <app> gaps N buf ms avg/min ppm P`.
-- While the system overlay is open (`PAUSED`..`RESUMED`) the kernel mutes
-  with a short ramp and keeps the queue.
+- The mini-dash muffles live game audio. During a blocking overlay pause
+  the kernel mutes with a short ramp and keeps the queue.
 - Volume is a system setting; there is no per-app volume.
 - `audio_close` (or exit) stops and drops the queue.
 - Engines mix in the program and push one stream at their native rate.
@@ -439,7 +442,7 @@ moves packets in `sys_yield()` and between calls. IPv4 only, addresses as
 | `void sys_reboot(uint32_t how)` | `PIN_REBOOT_NORMAL` (0) or `PIN_REBOOT_POWEROFF` (1, shows "safe to unplug"). Does not return. |
 | `int time_set_utc(int64_t unix_us, int quality)` | Anchor the clock (e.g. from a server `Date` header). |
 | `int sys_random(void *buf, uint32_t n)` | rc7, **any app**. `n` (at most 65536) bytes from the hardware random number generator (BCM2711 RNG200). Returns `n`, `PIN_E_INVAL`, `PIN_E_AGAIN` while the generator is still warming up after boot (kernels from 2026-12-06: it never blocks for that; try again a frame later), or `PIN_E_IO` if the generator failed (it never returns weaker data). |
-| `int sys_open_page(uint32_t page)` | rc6, **any app** (no permission). Opens the kernel's system mini-dash on `PIN_SYSPAGE_HOME` (0) or `PIN_SYSPAGE_WIFI` (1). You get `PIN_EV_PAUSED` / `PIN_EV_RESUMED` around it (and `PIN_EV_NET_CHANGED` if the network changed). Returns 0 once it is open (your program is paused from its next event poll or present until the panel closes), `PIN_E_INVAL` for an unknown page, `PIN_E_NOSYS` on a kernel without the mini-dash. |
+| `int sys_open_page(uint32_t page)` | rc6, **any app** (no permission). Opens the kernel's system mini-dash on `PIN_SYSPAGE_HOME` (0) or `PIN_SYSPAGE_WIFI` (1). Games and engines receive `PIN_EV_INPUT_FOCUS` and keep presenting. Blocking apps receive `PIN_EV_PAUSED` and `PIN_EV_RESUMED`. A network change can also deliver `PIN_EV_NET_CHANGED`. Returns 0 once open, `PIN_E_INVAL` for an unknown page, `PIN_E_NOSYS` on a kernel without the mini-dash. |
 
 Setting keys (values up to 255 bytes): `shell` (default shell id, `""` =
 built-in), `language` (BCP-47), `timezone` (IANA). Shells may add their own
@@ -551,10 +554,9 @@ Guide: [making-an-engine.md](making-an-engine.md#the-overlay-tab).
 `struct pin_engine_launch` (88 bytes), from `pin_boot.engine`: `size`,
 `format_api`, `format`, `game_id`, `game_version`, `content_count`,
 `content` (paths relative to `PIN_ROOT_GAME`, main first), `manifest_json`,
-`manifest_len`, `flags`. The default engine per format comes from the card
-file `pinstant/system/engines.json` (`{"defaults": {"<format>": "<engine
-id>"}}`); otherwise the installed engine with the smallest id that
-provides the format.
+`manifest_len`, `flags`. The loader reads `pinstant/system/engines.json` on
+the card. It tries `games[game_id]`, then `defaults[format]`, then the
+compatible installed engine with the smallest ID.
 
 ## v1 kernel limits (as built)
 

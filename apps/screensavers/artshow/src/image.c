@@ -41,4 +41,11 @@ unsigned char *art_decode(const void *data, int len, int *w, int *h)
     int n;
     return stbi_load_from_memory((const unsigned char *)data, len, w, h, &n, 4);
 }
+/* width and height from the header only; 0 if it isn't a PNG/JPEG we can read */
+int art_info(const void *data, int len, int *w, int *h)
+{
+    int n;
+    *w = *h = 0;
+    return stbi_info_from_memory((const unsigned char *)data, len, w, h, &n);
+}
 void art_free(void *p) { stbi_image_free(p); }

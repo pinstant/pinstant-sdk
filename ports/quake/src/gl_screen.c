@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // screen.c -- master for refresh, status bar, console, chat, notify, etc
 
 #include "quakedef.h"
+#include "pi_platform.h"
 
 /*
 
@@ -327,6 +328,12 @@ static void SCR_CalcRefdef (void)
 		r_refdef.vrect.y = (h - r_refdef.vrect.height)/2;
 
 	r_refdef.fov_x = scr_fov.value;
+	/* Preserve vertical visibility on a wide Duo half. The normal fov
+	 * setting describes a 4:3 view. Leave solo and portrait unchanged. */
+	if (plat_duo_player() && vid.width * 3 > vid.height * 4) {
+		r_refdef.fov_x = CalcFov(scr_fov.value, 4 * vid.height, 3 * vid.width);
+		if (r_refdef.fov_x > 178) r_refdef.fov_x = 178;
+	}
 	r_refdef.fov_y = CalcFov (r_refdef.fov_x, r_refdef.vrect.width, r_refdef.vrect.height);
 
 	scr_vrect = r_refdef.vrect;

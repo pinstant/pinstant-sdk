@@ -211,7 +211,7 @@ else `null`). `abi` is `{major,minor}` from the manifest (`minor` 0 and
 the game was built with.
 
 Summaries also carry art for lists: `icon_url` (256x256), `card_url`
-(640x360), `cover_url` (300x450 or null), `hero_url` (960x310 or null),
+(640x360), `cover_url` (300x450 or null), `hero_url` (960x540; 960x310 for an old 1920x620 hero; or null),
 `logo_url` (half-size logo or null). Games published before the art rules
 may only have a legacy `icon_url`/`card_url`.
 
@@ -541,11 +541,11 @@ are exact; the server makes the smaller variants itself.
 | Kind | Size | Format | Where it comes from |
 |---|---|---|---|
 | `icon` | 512x512 | PNG, opaque | package `media/` (manifest `media.icon`) or upload |
-| `hero` | 1920x620 | PNG, opaque; no text; subject in the right two-thirds | package or upload |
+| `hero` | 1920x1080 (16:9) | PNG, opaque; no text; the full-screen background, focus top right; the old 1920x620 is still accepted with a warning | package or upload |
 | `logo` | <= 1280x400 | PNG with transparency, trimmed to its edges | package or upload |
 | `card` | 1280x720 | PNG, opaque (`banner` is an alias) | package or upload |
 | `cover` | 600x900 | PNG, opaque; optional | package or upload |
-| `screenshot` | 1920x1080 | PNG or JPEG; 3-10 per game (max 10) | upload only |
+| `screenshot` | any aspect ratio, each side 360-3840; 16:9 1920x1080 recommended | PNG or JPEG; 3-10 per game (max 10); shown filled (cropped, never stretched); `thumb_url` is 640x360, centre-cropped | upload only |
 | `video` | <= 90 s, <= 1080p | MP4 (H.264) or WebM | upload only |
 
 - Art inside a package becomes the store art when that version is published

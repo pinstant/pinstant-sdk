@@ -60,6 +60,7 @@ then validates it. Fields marked "pin" are filled in for you.
 | `provides` | engines | `[{"format", "name", "kind", "extensions", "format_api", "system"?}]`: `format` `[a-z0-9-]{1,32}`; `name` <= 31 chars; `kind` `"system"` (emulated hardware) or `"runtime"` (game data for an engine; default); `extensions` like `[".nes"]`; `format_api` >= 1. A `system` format also needs `"system": {"name", "maker", "year", "generation"?, "description", "media": {"icon","hero","logo","card"}}` with the art in the engine package (e.g. `media/systems/nes/icon.png`, 4a sizes). |
 | `requires` | engine-run games | `{"format": "nes"}` (+ optional `"format_api"`). Such a game has **no** `entry`/`sdk_api`/`abi`. |
 | `content` | engine-run games | Files the engine runs, main file first, relative paths inside the package. |
+| `duo` | no | Boolean. Set `true` on a native game or engine implementing local two-player modes via `pin_duo_link.h`. Data-only games inherit the capability of their selected engine. Both copies see their own player as local player 1 and must adapt to live changes in display dimensions. |
 | `tags` | no | Up to 10 of `[a-z0-9-]{1,32}`, e.g. `["homebrew", "arcade"]`. `emulated` and `native` are derived by the marketplace and dashboard; don't list them. |
 | `media` | yes (pin adds a default) | Art paths under `media/`. See [Art](#art). |
 | `entry` | pin | `"game.elf"`. |
@@ -121,15 +122,16 @@ section 4a). The packaged art lives in `media/` and is listed in
 | Key | Size | Rules | Required |
 |---|---|---|---|
 | `icon` | 512x512 | Opaque. The UI rounds the corners; no text needed. Used in grids, lists, quick resume and the overlay. | yes |
-| `hero` | 1920x620 | Opaque. Key art with **no text or logo baked in**. Keep the subject in the **right two-thirds**: the left third sits under the title and buttons. Must still read when darkened. | yes |
+| `hero` | 1920x1080 (16:9) | Opaque. The game's **full-screen background** (see [Hero and screenshots on screen](#hero-and-screenshots-on-screen)). Key art with **no text or logo baked in**. Put the main subject or focus **top right**: the title, logo and buttons sit on the left and along the bottom. Must still read when darkened. The old 1920x620 band is still accepted, with a note. | yes |
 | `logo` | up to 1280x400 | **Transparent** RGBA PNG, trimmed to its edges. The title as artwork, drawn over the hero. At least 16x16. | yes |
 | `card` | 1280x720 | Opaque. May include the title. Dashboard tiles and store shelves. `banner` is an older alias for `card` (give only one). | yes |
 | `cover` | 600x900 | Opaque. "Box art" for library views. | optional (falls back to `card`) |
-| screenshots | 1920x1080 | PNG or JPEG. 3 to 10. Real in-game captures. | store only |
+| screenshots | 1920x1080 (16:9) recommended; any aspect ratio, each side 360 to 3840 | PNG or JPEG. 3 to 10. Real in-game captures. Scaled to fill like the hero (cropped, never stretched). | store only |
 | video | MP4 (H.264) or WebM, at most 90 s, at most 1080p | Demo video. | store only |
 
 - All packaged art is **8-bit PNG** (non-interlaced if it has an alpha
-  channel). Sizes are exact; the server makes smaller variants itself.
+  channel). Sizes are exact (the hero also accepts the old 1920x620); the
+  server makes smaller variants itself.
 - "Opaque" means no transparent pixels at all.
 - Screenshots and video are **not** in the package. Put them in your project
   as `store/screenshots/*.png` (or `.jpg`) and `store/video.mp4` (or
@@ -137,6 +139,43 @@ section 4a). The packaged art lives in `media/` and is listed in
   [publishing.md](publishing.md).
 - `media` may only hold the five keys above (plus `banner`). Paths must start
   with `media/`.
+
+### Hero and screenshots on screen
+
+From OS 7.2 the hero is the **full-screen background** of the game's pages
+(Home when the game is focused, its details page, its store page), and the
+store website shows it 16:9 too. So:
+
+- **Make it 16:9, 1920x1080.** That is the screen's shape, so a 16:9 hero is
+  shown whole.
+- **Focus top right.** The title, logo, meta line and buttons sit over the
+  left side and along the bottom, and the art is darkened from the left (to
+  about 60% of the width) and from the bottom half up, so the readable part
+  of the picture is the top right. Keep faces, characters and the key detail
+  there; let the left and bottom be atmosphere.
+- **No text or logo baked in**, and it must still read when darkened.
+- **Any other size is scaled to fill (cover).** The dashboard and the store
+  scale background art to fill the screen whatever its size or aspect ratio,
+  keeping the aspect ratio (never stretched), with the crop **anchored to the
+  top right**: art wider than 16:9 loses its left side, art taller than 16:9
+  loses its bottom. The top-right corner is always kept. An old 1920x620
+  hero, for example, is scaled up 1.74x and loses its left 42%, so it looks
+  soft and off-centre: redraw it at 1920x1080.
+- **Leave a margin.** On a phone-width store page the hero is cropped harder
+  from the left and bottom; keep the subject within the right half and the
+  top two-thirds and nothing important will be lost.
+- **Screenshots are scaled the same way** where they fill an area (the
+  dashboard's screenshot view, the store's thumbnails): fill and crop, never
+  stretch. 16:9 1920x1080 needs no crop and is recommended; other aspect
+  ratios (4:3, 10:9, portrait) are accepted and get cropped to fit. The
+  store website's full-size view (click a screenshot) shows the whole
+  picture, uncropped.
+
+Dashboards before 7.2 show the hero in a band across the top (about
+1920x700 on Home, 1920x600 on the details page), cropped from the centre, so
+a 16:9 hero shows only its middle rows there, and they show screenshots in
+a 16:9 box, stretching any other shape. That is temporary; draw for the 7.2
+layout.
 
 ### Placeholders: `pin art`
 
@@ -156,8 +195,14 @@ with real art before you publish.
 it is wrong, for example:
 
 ```
-pin: manifest: media.hero: is 1920x1080, must be exactly 1920x620 (PLATFORM_PLAN.md 4a)
+pin: manifest: media.hero: is 1920x1200, must be exactly 1920x1080 (PLATFORM_PLAN.md 4a)
 pin: manifest: media.logo: must have a transparent background (RGBA PNG); it is drawn over the hero
+```
+
+An old 1920x620 hero still passes, with a note (not an error):
+
+```
+pinpkg: note: media.hero is 1920x620, the old hero size: still accepted, but make it 1920x1080 (16:9), as it is now the full-screen background (docs/packaging.md#art)
 ```
 
 The marketplace checks the same rules again on upload.

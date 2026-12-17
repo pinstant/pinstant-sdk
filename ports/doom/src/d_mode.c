@@ -30,7 +30,7 @@ static struct
     int episode;
     int map;
 } valid_modes[] = {
-    { pack_chex, shareware,  1, 5 },
+    { pack_chex, retail,     1, 5 },
     { doom,      shareware,  1, 9 },
     { doom,      registered, 3, 9 },
     { doom,      retail,     4, 9 },
@@ -38,6 +38,8 @@ static struct
     { pack_tnt,  commercial, 1, 32 },
     { pack_plut, commercial, 1, 32 },
     { pack_hacx, commercial, 1, 32 },
+    { pack_nerve, commercial, 1, 9 },
+    { pack_master, commercial, 1, 21 },
     { heretic,   shareware,  1, 9 },
     { heretic,   registered, 3, 9 },
     { heretic,   retail,     5, 9 },
@@ -120,6 +122,11 @@ static struct {
     GameMission_t mission;
     GameVersion_t version;
 } valid_versions[] = {
+    { doom,     exe_doom_1_2 },
+    { doom,     exe_doom_1_5 },
+    { doom,     exe_doom_1_666 },
+    { doom,     exe_doom_1_7 },
+    { doom,     exe_doom_1_8 },
     { doom,     exe_doom_1_9 },
     { doom,     exe_hacx },
     { doom,     exe_ultimate },
@@ -128,6 +135,7 @@ static struct {
     { doom,     exe_chex },
     { heretic,  exe_heretic_1_3 },
     { hexen,    exe_hexen_1_1 },
+    { hexen,    exe_hexen_1_1r2 },
     { strife,   exe_strife_1_2 },
     { strife,   exe_strife_1_31 },
 };
@@ -139,7 +147,8 @@ boolean D_ValidGameVersion(GameMission_t mission, GameVersion_t version)
     // All Doom variants can use the Doom versions.
 
     if (mission == doom2 || mission == pack_plut || mission == pack_tnt
-     || mission == pack_hacx || mission == pack_chex)
+     || mission == pack_hacx || mission == pack_chex
+     || mission == pack_nerve || mission == pack_master)
     {
         mission = doom;
     }
@@ -173,13 +182,15 @@ boolean D_IsEpisodeMap(GameMission_t mission)
         case pack_hacx:
         case pack_tnt:
         case pack_plut:
+        case pack_nerve:
+        case pack_master:
         case strife:
         default:
             return false;
     }
 }
 
-char *D_GameMissionString(GameMission_t mission)
+const char *D_GameMissionString(GameMission_t mission)
 {
     switch (mission)
     {
@@ -204,6 +215,24 @@ char *D_GameMissionString(GameMission_t mission)
             return "hexen";
         case strife:
             return "strife";
+    }
+}
+
+const char *D_GameModeString(GameMode_t mode)
+{
+    switch (mode)
+    {
+        case shareware:
+            return "shareware";
+        case registered:
+            return "registered";
+        case commercial:
+            return "commercial";
+        case retail:
+            return "retail";
+        case indetermined:
+        default:
+            return "unknown";
     }
 }
 

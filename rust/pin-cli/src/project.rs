@@ -730,7 +730,14 @@ fn vendor(a: &crate::argp::Args) -> R<()> {
         }
         Ok(())
     }
-    for sub in ["include", "runtime", "ldscripts", "tools", "docs"] {
+    for sub in [
+        "include",
+        "runtime",
+        "ldscripts",
+        "tools",
+        "docs",
+        "templates",
+    ] {
         copy(&sdk.join(sub), &dst.join(sub))?;
     }
     for f in [
@@ -741,6 +748,16 @@ fn vendor(a: &crate::argp::Args) -> R<()> {
         "THIRD_PARTY.md",
     ] {
         fs::copy(sdk.join(f), dst.join(f)).map_err(err)?;
+    }
+    if root.join("pin.json").is_file()
+        && strings(&load(&root)?["build"], "libs")
+            .iter()
+            .any(|s| s == "pgl-gles")
+    {
+        copy(
+            &sdk.join("prebuilt/pgl-gles"),
+            &dst.join("prebuilt/pgl-gles"),
+        )?;
     }
     // The Vulkan library goes along only with projects that use it (mirrors tools/pin.py).
     if root.join("pin.json").is_file() && sdk.join("prebuilt/pinvulkan").is_dir() {
@@ -854,7 +871,8 @@ fn parser(cmd: &str) -> Parser {
                 Opt::val(&["--template"], "template", Ty::Str, Some("2d")).choices(&["2d", "3d"]),
             );
             p.opt(
-                Opt::val(&["--graphics"], "graphics", Ty::Str, None).choices(&["opengl", "vulkan"]),
+                Opt::val(&["--graphics"], "graphics", Ty::Str, None)
+                    .choices(&["opengl", "gles", "vulkan"]),
             );
             p.opt(Opt::val(&["--lang"], "lang", Ty::Str, Some("c")).choices(&["c", "cpp", "rust"]));
             p.opt(

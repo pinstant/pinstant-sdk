@@ -10,8 +10,8 @@ lines of platform code (much of it adapted from id's own null drivers) and a han
 - A freestanding C library: `stdio` files (mapped to the game and save
   folders), `malloc`, strings, `qsort`, `setjmp`/`longjmp`, `time`/`clock`,
   libm. See [architecture.md](architecture.md#libraries).
-- OpenGL 1.1 immediate mode on the GPU through pgl
-  ([graphics-pgl.md](graphics-pgl.md)), or a CPU framebuffer (`pin_fb`).
+- Native [pgl](graphics-pgl.md) for immediate and programmable rendering,
+  [pgl-gles](gles.md) for OpenGL ES, or a CPU framebuffer (`pin_fb`).
 - Keyboard events with HID codes ([input.md](input.md)).
 - No sound yet (audio calls return `PIN_E_NOSYS` on the v1 kernel), no
   network for games, no mouse or pads yet.
@@ -51,6 +51,10 @@ the kernel can do housekeeping. Quake does this in `plat_frame()`.
   engine creates its window and `pgl_swap()` where it swaps buffers. Check the
   supported subset in [graphics-pgl.md](graphics-pgl.md#what-is-supported).
   Points and lines draw nothing; fog and scissor are ignored.
+- If the engine can compile GLSL ahead of time, check the [native pgl
+  subset](../tools/shaders/native/README.md). GLQuake uses indexed vertex
+  buffers and two texture units for ordinary lightmapped surfaces.
+  Engines that generate GLSL at runtime can use [pgl-gles](gles.md).
 - Software renderers: draw into `pin_fb.pixels` (XRGB8888) and call
   `pin_fb_present`. Convert palettes yourself.
 - Pick a render size and let the HVS scale it. Quake renders 1280x720.

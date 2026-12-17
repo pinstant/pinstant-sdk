@@ -4,12 +4,15 @@
 // (pin_save_requested), and the fallbacks on a kernel without the rc9 calls.
 // Built and run by tests/host/run_lifecycle_tests.py.
 // SPDX-License-Identifier: MIT
+#define PIN_ALLOW_DIRECT_INPUT 1   /* a fake kernel */
 #include <stdio.h>
 #include <string.h>
 #include <stddef.h>
 #include <pinstant/pin.h>
+#include <pinstant/pin_engine.h>
 
 const struct pin_abi *__pin_abi;
+const struct pin_boot *pin_boot_info(void) { return 0; }   /* no INP1 here (OS 7.2 input: input_sdk.py) */
 static struct pin_abi T;
 static int fails, runs;
 #define CHECK(c) do { runs++; if (!(c)) { fails++; printf("  FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -130,9 +133,65 @@ static void new_kernel(void)
 }
 #endif
 
+static void minidash_pause(void)
+{
+    struct pin_event ev;
+    CHECK(!pin_paused());
+    push(PIN_EV_INPUT_FOCUS, 0);
+    pin_input_update();
+    CHECK(!pin_paused());                     // default is live
+    pin_set_pause_on_minidash(1);
+    CHECK(pin_paused());                      // can opt in with the panel open
+    pin_set_pause_on_minidash(0);
+    CHECK(!pin_paused());
+    pin_set_pause_on_minidash(1);
+    push(PIN_EV_INPUT_FOCUS, 1);
+    CHECK(pin_input_poll(&ev) && !pin_paused());
+
+    push(PIN_EV_INPUT_FOCUS, 0);
+    CHECK(pin_input_poll(&ev) && pin_paused());
+    push(PIN_EV_OVERLAY_ACTIVATE, 2);
+    pin_input_update();
+    CHECK(pin_paused() && pin_overlay_next(&ev) && ev.value == 2);
+    push(PIN_EV_PAUSED, 0);
+    push(PIN_EV_INPUT_FOCUS, 1);
+    pin_input_update();
+    CHECK(pin_paused());                      // focus cannot resume a system pause
+    pin_set_pause_on_minidash(0);
+    CHECK(pin_paused());
+    push(PIN_EV_RESUMED, 1234);
+    pin_input_update();
+    CHECK(!pin_paused());
+
+    pin_set_pause_on_minidash(1);
+    push(PIN_EV_INPUT_FOCUS, 0);
+    push(PIN_EV_INPUT_FOCUS, 0);
+    pin_input_update();
+    CHECK(pin_paused() && !pin_suspending() && !pin_save_requested());
+    push(PIN_EV_INPUT_FOCUS, 1);
+    pin_input_update();
+    CHECK(!pin_paused());                     // duplicate focus events are harmless
+    push(PIN_EV_INPUT_FOCUS, 0);
+    push(PIN_EV_INPUT_FOCUS, 1);
+    pin_input_update();
+    CHECK(!pin_paused());                     // both edges in one frame
+    pin_set_pause_on_minidash(0);
+}
+
 // libpin keeps its state in statics: one mode per process ("old" / "new").
 int main(int argc, char **argv)
 {
+    table(sizeof T);
+    push(PIN_EV_KEY_DOWN, 1); q[0].code=4;
+    pin_input_update();
+    CHECK(pin_key_down(4) && pin_key_pressed(4));
+    push(PIN_EV_INPUT_FOCUS, 0);
+    pin_input_update();
+    CHECK(!pin_paused() && !pin_key_down(4) && !pin_key_pressed(4));
+    push(PIN_EV_INPUT_FOCUS, 1);
+    pin_input_update();
+    CHECK(!pin_paused() && !pin_key_down(4));
+    minidash_pause();
     const char *mode = argc > 1 ? argv[1] : "old";
     if (!strcmp(mode, "new")) {
 #ifdef PIN_REQUEST_CHECK

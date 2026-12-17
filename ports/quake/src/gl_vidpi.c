@@ -98,6 +98,24 @@ void GL_Init(void)
 
 void GL_BeginRendering(int *x, int *y, int *width, int *height)
 {
+	/* PGL keeps its logical viewport across a change of split. Its next
+	 * frame uses the new pixel extent, while Quake recomputes the HUD
+	 * and the camera in coordinates with the new aspect ratio. */
+	static int last_w, last_h;
+	int w, h;
+	if (plat_duo_size(&w, &h) && (w != last_w || h != last_h) &&
+	    pgl_render_size(w, h) == 0) {
+		int cw = w < h ? 480 : 768;
+		if (cw > w) cw = w;
+		if (cw * h < 200 * w) cw = ((200 * w + h - 1) / h + 7) & ~7;
+		if (cw > w) cw = w;
+		vid.width = vid.conwidth = cw;
+		vid.height = vid.conheight = (cw * h + w / 2) / w;
+		vid.aspect = ((float)vid.height / vid.width) * (320.0 / 240.0);
+		vid.recalc_refdef = 1;
+		last_w = w;
+		last_h = h;
+	}
 	*x = *y = 0;
 	*width = scr_width;
 	*height = scr_height;

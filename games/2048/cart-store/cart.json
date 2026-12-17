@@ -1,0 +1,12 @@
+{
+  "id": "org.pinstant.2048",
+  "engine": "2.0",
+  "version": 3,
+  "release": "2.0.0",
+  "title": "2048",
+  "creator": "Pinstant",
+  "category": "Puzzle",
+  "description": "Slide and merge matching tiles. Keep going past 2048, undo a move or resume your saved board. D-pad to slide, A for the menu and B to return home.",
+  "art": "font",
+  "requires": ["save"]
+}

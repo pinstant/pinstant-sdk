@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_main.c  -- client main loop
 
 #include "quakedef.h"
+#include "pi_platform.h"
 
 // we need to declare some mouse variables here, because the menu system
 // references them even when on a unix system.
@@ -204,6 +205,9 @@ Con_DPrintf ("CL_SignonReply: %i\n", cls.signon);
 		break;
 		
 	case 4:
+        if (plat_duo_player())
+            Sys_Printf("Quake Duo: Player %d in %s, entity %d, %d slots\n",
+                       plat_duo_player(), cl.levelname, cl.viewentity, cl.maxclients);
 		SCR_EndLoadingPlaque ();		// allow normal screen updates
 		break;
 	}

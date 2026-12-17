@@ -3,15 +3,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Pinstant SDK authors
 
+#define PIN_SDK_INTERNAL 1   /* libpin: the one caller of the input entries */
 #include <string.h>
+#include <stddef.h>
 #include <pinstant/pin.h>
+#include <pinstant/pin_input_abi.h>
 
 static uint8_t held[32], down_edge[32], up_edge[32];
 static int quit, paused, suspending, save_edge, local_quit;
+// Track the panel independently so a focus return cannot cancel a system pause.
+static int minidash_has_input, pause_on_minidash;
 static uint32_t pad_held[PIN_PAD_SLOTS], pad_down[PIN_PAD_SLOTS], pad_up[PIN_PAD_SLOTS];
 static int16_t pad_ax[PIN_PAD_SLOTS][PIN_PAD_AXES];
 static uint8_t pad_on[PIN_PAD_SLOTS];
 static void players_pause_boundary(void);
+static uint32_t textq[32];                  /* PIN_EV_TEXT code points (pin_text_next) */
+static unsigned textq_head, textq_tail;
 void (*pin_input_event_hook)(const struct pin_event *ev);
 
 /* overlay-tab events kept for pin_overlay_next() (pin_engine.h) */
@@ -51,6 +58,17 @@ static void apply(const struct pin_event *e)
         save_edge = 1;
         suspending = 1;
         break;
+    case PIN_EV_INPUT_FOCUS:
+        minidash_has_input = !e->value;
+        players_pause_boundary();
+        memset(held, 0, sizeof held);
+        memset(down_edge, 0, sizeof down_edge);
+        memset(up_edge, 0, sizeof up_edge);
+        memset(pad_held, 0, sizeof pad_held);
+        memset(pad_down, 0, sizeof pad_down);
+        memset(pad_up, 0, sizeof pad_up);
+        memset(pad_ax, 0, sizeof pad_ax);
+        break;
     case PIN_EV_PAUSED:
         players_pause_boundary();
         paused = 1;
@@ -84,6 +102,9 @@ static void apply(const struct pin_event *e)
             pad_on[sl] = e->type == PIN_EV_DEVICE_ADDED;
             if (!pad_on[sl]) { pad_held[sl] = 0; memset(pad_ax[sl], 0, sizeof pad_ax[sl]); }
         }
+        break;
+    case PIN_EV_TEXT:
+        if (e->value > 0 && textq_tail - textq_head < 32) textq[textq_tail++ & 31] = (uint32_t)e->value;
         break;
     case PIN_EV_OVERLAY_ACTIVATE:
     case PIN_EV_OVERLAY_CHANGE:
@@ -137,7 +158,8 @@ int pin_quit_requested(void) { return quit; }
 int pin_save_requested(void) { return save_edge; }
 int pin_suspending(void) { return suspending; }
 void __pin_input_local_quit(void) { if (!local_quit) local_quit = 1; }   // lifecycle.c: seen at the next pin_input_update
-int pin_paused(void) { return paused; }
+void pin_set_pause_on_minidash(int enabled) { pause_on_minidash = !!enabled; }
+int pin_paused(void) { return paused || (pause_on_minidash && minidash_has_input); }
 
 int pin_key_to_ascii(int u, int shift)
 {
@@ -146,6 +168,65 @@ int pin_key_to_ascii(int u, int shift)
     if (u >= PIN_KEY_A && u <= PIN_KEY_Z) return (shift ? 'A' : 'a') + (u - PIN_KEY_A);
     if (u >= PIN_KEY_1 && u <= PIN_KEY_SLASH) return (shift ? hi : lo)[u - PIN_KEY_1];
     if (u == PIN_KEY_KP_ENTER) return '\n';
+    return 0;
+}
+
+/* ---- INP1 (pin_input_abi.h) ---- */
+static const struct pin_input_api *inp_api(void)
+{
+    static const struct pin_input_api *a;
+    static int looked;
+    if (!looked) {
+        looked = 1;
+        const struct pin_boot *b = pin_boot_info();
+        if (b && b->size >= offsetof(struct pin_boot, get_abi) + sizeof b->get_abi && b->get_abi) {
+            const struct pin_input_api *t = (const struct pin_input_api *)b->get_abi(PIN_INPUT_ABI, sizeof *t);
+            if (t && t->abi_major == PIN_INPUT_ABI && t->size >= sizeof *t) a = t;
+        }
+    }
+    return a;
+}
+static uint32_t inp_flags;
+static int inp_set(uint32_t bit, int on)
+{
+    const struct pin_input_api *a = inp_api();
+    if (!a) return PIN_E_NOSYS;
+    uint32_t f = on ? inp_flags | bit : inp_flags & ~bit;
+    int r = a->set_flags(f);
+    if (!r) inp_flags = f;
+    return r;
+}
+int pin_text_enable(int on)
+{
+    if (!on) textq_head = textq_tail;
+    return inp_set(PIN_INPUT_F_TEXT, on);
+}
+int pin_text_next(void)
+{
+    if (!(inp_flags & PIN_INPUT_F_TEXT)) { int r = pin_text_enable(1); if (r) return r; }
+    if (textq_head == textq_tail) return 0;
+    return (int)textq[textq_head++ & 31];
+}
+int pin_pad_deadzone(int stick, int trigger)
+{
+    const struct pin_input_api *a = inp_api();
+    if (!a) return PIN_E_NOSYS;
+    if (stick < 0) return inp_set(PIN_INPUT_F_PAD_DEADZONE, 0);
+    int r = a->pad_deadzone((uint32_t)stick, (uint32_t)(trigger < 0 ? 0 : trigger));
+    return r ? r : inp_set(PIN_INPUT_F_PAD_DEADZONE, 1);
+}
+int pin_input_keys_held(uint8_t state[32])
+{
+    if (!PIN_ABI_HAS(__pin_abi, input_keys) || !__pin_abi->input_keys) return PIN_E_NOSYS;
+    return __pin_abi->input_keys(state);
+}
+int pin_input_resync(void)
+{
+    if (!PIN_ABI_HAS(__pin_abi, input_keys) || !__pin_abi->input_keys) return PIN_E_NOSYS;
+    uint8_t k[32];
+    int r = __pin_abi->input_keys(k);
+    if (r) return r;
+    for (int i = 0; i < 32; i++) held[i] &= k[i];   /* lost releases end; presses only come as events */
     return 0;
 }
 

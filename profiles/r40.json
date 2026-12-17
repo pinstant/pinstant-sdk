@@ -1,0 +1,18 @@
+{
+  "id": "r40",
+  "name": "R40 Pocket",
+  "backend": "pocket-v1",
+  "target": "armv7a-none-eabi",
+  "cpu": "cortex-a7",
+  "entry": "game.r40",
+  "label": "R40",
+  "delivery": "export",
+  "formats": [
+    "nes",
+    "gb",
+    "gbc",
+    "atari2600",
+    "megadrive",
+    "snes"
+  ]
+}

@@ -14,7 +14,16 @@
  *
  * No threads on pinstant: decoding a large PNG takes ~0.1 s, so it is done
  * in the middle of a slide (not during a crossfade), where a skipped frame
- * of a very slow drift does not show.
+ * of a very slow drift does not show. Images too big for a texture are
+ * refused from their header, before any decoding.
+ *
+ * Every frame ends at a kernel pause point (pin_yield), and a frame that
+ * came back at once is padded to ~60 Hz. Version 1 relied on pgl_swap
+ * alone: when pgl's back-end does not submit or present a frame (no GPU
+ * memory over the dashboard, a dropped or failed frame), pgl_swap returns
+ * without entering the kernel, the loop spun in its drawing code (emit,
+ * textq) without a heartbeat and the app watcher closed it after 10 s,
+ * every time the screensaver started.
  *
  * SPDX-License-Identifier: MIT
  * Copyright (c) 2026 The Pinstant SDK authors
@@ -45,6 +54,7 @@
 #define IMG_MAX       (12u << 20)
 
 unsigned char *art_decode(const void *data, int len, int *w, int *h);
+int art_info(const void *data, int len, int *w, int *h);
 void art_free(void *p);
 
 static struct ss_args args;
@@ -328,9 +338,14 @@ static int slide_make(struct slide *s, struct art *a)
 {
     int w, h;
     uint64_t t0 = pin_time_us();
+    /* pgl's texture limit, from the header: a huge image is not decoded (seconds of work in one frame) */
+    if (!art_info(a->data, (int)a->len, &w, &h) || w > 2048 || h > 2048) {
+        pin_log("artshow: skipping %s (%dx%d: not an image we can show)", a->url, w, h);
+        a->shown += 1000;                            /* to the back of next_art's queue */
+        return -1;
+    }
     uint8_t *px = art_decode(a->data, (int)a->len, &w, &h);
-    if (!px) { pin_log("artshow: can't decode %s", a->url); return -1; }
-    if (w > 2048 || h > 2048) { art_free(px); return -1; }   /* pgl's texture limit */
+    if (!px) { pin_log("artshow: can't decode %s", a->url); a->shown += 1000; return -1; }
     memset(s, 0, sizeof *s);
     s->used = 1;
     s->w = w; s->h = h;
@@ -580,6 +595,7 @@ int pin_main(int argc, char **argv)
     int have_next = 0;
     float fade_start = -1;
     struct art *shown_from_net = 0;
+    uint64_t frame_t0 = pin_time_us();
     for (;;) {
         float now = (float)((pin_time_us() - start) / 1e6);
         fetch_poll(&fc);
@@ -637,6 +653,12 @@ int pin_main(int argc, char **argv)
             if (shown_from_net) { disk_store(shown_from_net); shown_from_net = 0; }   /* keep it for offline / quick start */
         }
         pgl_swap();
+        /* a pause point every frame, whatever pgl did with it (heartbeat, input,
+         * quit): see the note at the top */
+        pin_yield();
+        uint64_t t1 = pin_time_us(), spent = t1 - frame_t0;
+        if (spent < 16000) pin_sleep_us(16000 - spent);   /* not presented (no vsync wait): don't spin */
+        frame_t0 = pin_time_us();
     }
     return 0;
 }

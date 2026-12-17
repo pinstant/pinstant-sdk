@@ -5,7 +5,11 @@
 extern "C" {
 #endif
 // AArch64: x19-x30, sp, d8-d15 (22 x 8 bytes), see setjmp.S
+#ifdef __arm__
+typedef unsigned long long jmp_buf[13];
+#else
 typedef unsigned long jmp_buf[22];
+#endif
 int  setjmp(jmp_buf env) __attribute__((returns_twice));
 void longjmp(jmp_buf env, int val) __attribute__((noreturn));
 #ifdef __cplusplus

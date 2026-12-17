@@ -17,6 +17,8 @@ const struct pin_boot *pin_boot_info(void) { return &boot; }
 const char *pin_game_id(void) { return "com.pinstant.test.shell"; }
 void pin_exit(int code) { exit(code); }
 
+static uint64_t library_revision = 1;
+int host_shell_stay, host_shell_scans;
 static int s_card_info(struct pin_card_info *o)
 {
     memset(o, 0, sizeof *o);
@@ -26,6 +28,7 @@ static int s_card_info(struct pin_card_info *o)
     o->size_bytes = 32ull << 30;
     o->free_bytes = 20ull << 30;
     o->generation = 1;
+    o->apps_revision = library_revision;
     o->progress = -1;
     o->format = 1;
     strcpy(o->label, "PINSTANT");
@@ -35,6 +38,7 @@ static int s_card_info(struct pin_card_info *o)
 
 static int s_app_scan(struct pin_app_entry *out, uint32_t max, uint32_t first)
 {
+    host_shell_scans++;
     int fd = __pin_abi->fs_open(PIN_ROOT_CARD, "pinstant/games", PIN_O_READ | PIN_O_DIRECTORY);
     if (fd < 0) return 0;
     struct pin_dirent e;
@@ -54,7 +58,11 @@ static int s_app_scan(struct pin_app_entry *out, uint32_t max, uint32_t first)
     return (int)n;
 }
 
-static int s_app_launch(const char *id, const char *args, uint32_t flags) { (void)id; (void)args; (void)flags; return PIN_E_NOSYS; }
+static int s_app_launch(const char *id, const char *args, uint32_t flags) {
+    (void)id; (void)args; (void)flags;
+    if (host_shell_stay == 2) library_revision++;
+    return host_shell_stay ? 1 : PIN_E_NOSYS;
+}
 static int s_app_suspended(char id[65]) { (void)id; return 0; }
 // room on the card (the automatic updater will not stage a package without knowing)
 static int s_fs_info(uint32_t root, struct pin_fs_info *out) { (void)root; memset(out, 0, sizeof *out); out->free_bytes = 512u << 20; return 0; }

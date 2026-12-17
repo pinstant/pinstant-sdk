@@ -1,0 +1,4 @@
+#!/bin/bash
+set -e
+gccdir=/usr/lib/gcc-cross/aarch64-linux-gnu/11
+ld.lld --wrap=abort --wrap=stat --allow-multiple-definition -pie --no-dynamic-linker -z max-page-size=4096 -z norelro --pack-dyn-relocs=none --gc-sections --hash-style=sysv -nostdlib -T pinstant.ld -e _pin_start --error-limit=0 --no-demangle -o gles.elf store/*.o store/opl/*.o gloader.cpp.o pindisabled.o pinnote.o $(grep -Ev 'gles_(system|framebuffer)\.cpp' glesobjs|sed 's|^|arm/|') miniz.o $(grep -Ev '/(i_sound|i_music|music|files)\.cpp\.o$' objs|sed 's|^|arm/|') --start-group $(grep -vE 'cppdap|zwidget' libs|sed 's|^|arm/|') libpin/libpgl-gles.a libpin/{libpinstdcxx,libpin,libc,libm}.a $gccdir/{libstdc++,libgcc,libgcc_eh}.a --end-group >linkgles.log 2>&1 || { grep 'undefined symbol:' linkgles.log|cut -d' ' -f5 |sort -u > missinggles;wc -l missinggles;grep '^ld.lld:' linkgles.log|grep -v 'undefined symbol'|head -7; exit 1; }

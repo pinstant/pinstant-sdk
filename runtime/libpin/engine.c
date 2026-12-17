@@ -164,7 +164,10 @@ static const struct pin_engine_settings_api *es_api(void)
     if (!looked) {
         const struct pin_boot *b = pin_boot_info();
         looked = 1;
-        if (b && b->get_abi && pin_is_engine())
+        /* games too: a game's manifest may add the dynamic resolution settings
+         * ("dynamic_resolution", docs/dynamic-resolution.md); an OS that serves
+         * engines only answers PIN_E_ACCES and the manifest defaults apply */
+        if (b && b->get_abi)
             api = (const struct pin_engine_settings_api *)b->get_abi(PIN_ENGINE_SETTINGS_ABI, sizeof *api);
     }
     return api;
@@ -198,7 +201,18 @@ static int es_default(const char *id, char *out, size_t cap)
     if (!es_manifest_tried) {
         size_t len = 0;
         es_manifest_tried = 1;
-        es_manifest = pin_is_engine() ? __pin_root_load(PIN_ROOT_ENGINE, "manifest.json", &len) : 0;
+        es_manifest = __pin_root_load(pin_is_engine() ? PIN_ROOT_ENGINE : PIN_ROOT_GAME, "manifest.json", &len);
+    }
+    /* "dynamic_resolution": true, or {"default": true|false, "min": 25..100}, adds
+     * the toggle "dynres" (default off) and the range "dynres_min" (default 50) */
+    const char *dr = es_manifest ? obj_find(es_manifest, "dynamic_resolution", 18) : 0;
+    if (dr && (*dr == '{' || !strncmp(dr, "true", 4)) && (!strcmp(id, "dynres") || !strcmp(id, "dynres_min"))) {
+        char tmp[32];
+        const char *d = *dr == '{' ? obj_find(dr, id[6] ? "min" : "default", id[6] ? 3 : 7) : 0;
+        if (d) es_scalar(d, tmp, sizeof tmp);
+        else snprintf(tmp, sizeof tmp, "%s", id[6] ? "50" : "false");
+        if (cap) snprintf(out, cap, "%s", tmp);
+        return (int)strlen(tmp);
     }
     const char *p = es_manifest ? obj_find(es_manifest, "settings", 8) : 0;
     if (!p || *p != '[') return -1;
@@ -236,7 +250,10 @@ int pin_engine_setting_get(const char *id, char *buf, size_t len)
     const struct pin_engine_settings_api *a = es_api();
     if (a) {
         int r = a->get(id, buf, (uint32_t)(len > 0xFFFFFFFFu ? 0xFFFFFFFFu : len));
-        return r < 0 ? -1 : r;
+        if (r >= 0) return r;
+        /* a game on an OS that serves engines only, or an OS that does not know
+         * the dynamic resolution settings yet: the manifest's defaults */
+        if (r != PIN_E_ACCES && !(r == PIN_E_NOENT && !strncmp(id, "dynres", 6))) return -1;
     }
     return es_default(id, buf, len);
 }

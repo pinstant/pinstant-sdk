@@ -12,15 +12,15 @@ local FORMAT = {
   nes = "nes", sfc = "snes", smc = "snes", md = "megadrive", gen = "megadrive",
   gb = "gb", gbc = "gbc", cgb = "gbc", gba = "gba", sms = "mastersystem", gg = "gamegear",
   sg = "sg1000", pce = "pce", lnx = "lynx", lyx = "lynx", ngp = "ngpc", ngc = "ngpc", npc = "ngpc",
-  ["32x"] = "32x", a26 = "atari2600",
+  ["32x"] = "32x", a26 = "atari2600", sb3 = "scratch3", sb2 = "scratch3",
 }
 local SECTION = {
   nes = "NES", snes = "Super NES", megadrive = "Mega Drive", gb = "Game Boy", gbc = "Game Boy Color",
   gba = "Game Boy Advance", mastersystem = "Master System", gamegear = "Game Gear", sg1000 = "SG-1000",
-  pce = "PC Engine", lynx = "Lynx", ngpc = "Neo Geo Pocket", ["32x"] = "32X", atari2600 = "Atari 2600",
+  pce = "PC Engine", lynx = "Lynx", ngpc = "Neo Geo Pocket", ["32x"] = "32X", atari2600 = "Atari 2600", scratch3 = "Scratch",
 }
 local ORDER = { "nes", "snes", "megadrive", "gb", "gbc", "gba", "mastersystem", "gamegear", "sg1000",
-                "pce", "lynx", "ngpc", "32x", "atari2600" }
+                "pce", "lynx", "ngpc", "32x", "atari2600", "scratch3" }
 
 -- A stable id for a file name: a readable part plus a short hash, so two
 -- long names that start the same way stay different.

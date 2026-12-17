@@ -1,0 +1,99 @@
+{
+  "id": "org.pinstant.engine.uzdoom",
+  "type": "engine",
+  "title": "UZDoom",
+  "version": 1,
+  "version_name": "e802644-pin.1",
+  "creator": {
+    "id": "pinstant",
+    "name": "Pinstant"
+  },
+  "category": "Engines",
+  "age_rating": {
+    "system": "PEGI",
+    "value": 16
+  },
+  "description": "Choose Details > Runs on > UZDoom on a Doom cart. This single-player port of the GZDoom-based engine uses the Pi 400 GPU at 960×540 through OpenGL ES. Includes menu and controller support, DMX sound effects and MIDI/MUS music via OPL3. Start or Esc opens the menu. A confirms and B goes back. Click the left stick or press F5 to overwrite the UZDoom quicksave. Click the right stick or press F3 to load. UZDoom saves are separate from Crispy Doom. Tested with Freedoom Phase 1 and Doom shareware. Requires a separate IWAD. No Duo, network play or external mod loading.",
+  "license": "GPL-3.0-or-later",
+  "license_note": "The engine contains no commercial IWAD. See the source and bundled notices for individual component licences. Branding adapted from The UZDoom Team under CC BY-SA 4.0.",
+  "links": [
+    {
+      "type": "source",
+      "url": "https://pinstant.ezmuze.co.uk/files/source/uzdoom-1/SOURCE.md",
+      "label": "Pinstant port, source and build instructions"
+    },
+    {
+      "type": "website",
+      "url": "https://github.com/UZDoom/UZDoom",
+      "label": "UZDoom upstream"
+    },
+    {
+      "type": "license",
+      "url": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "label": "GNU GPL version 3"
+    }
+  ],
+  "third_party": [
+    {
+      "name": "UZDoom",
+      "version": "e802644",
+      "license": "GPL-3.0-or-later",
+      "url": "https://github.com/UZDoom/UZDoom"
+    },
+    {
+      "name": "UZDoom branding, composed for Pinstant",
+      "license": "CC-BY-SA-4.0",
+      "copyright": "2025 The UZDoom Team, Cardboard Marty",
+      "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+    },
+    {
+      "name": "Mesa V3D",
+      "license": "MIT",
+      "url": "https://mesa3d.org/"
+    },
+    {
+      "name": "Pinstant SDK",
+      "license": "MIT"
+    },
+    {
+      "name": "Chocolate Doom / Crispy Doom OPL music",
+      "license": "GPL-2.0-or-later"
+    },
+    {
+      "name": "Nuked OPL3",
+      "license": "LGPL-2.1-or-later"
+    },
+    {
+      "name": "SDL headers",
+      "license": "Zlib"
+    }
+  ],
+  "provides": [
+    {
+      "format": "doom-wad",
+      "name": "Doom WAD",
+      "extensions": [
+        ".wad"
+      ],
+      "format_api": 1,
+      "kind": "runtime"
+    }
+  ],
+  "entry": "game.elf",
+  "suspend": "none",
+  "sdk_api": 1,
+  "abi": {
+    "major": 1,
+    "minor": 0
+  },
+  "sdk_min": "1.0.0-rc18",
+  "sdk_version": "1.0.0-rc18",
+  "channel": "stable",
+  "media": {
+    "icon": "media/icon.png",
+    "card": "media/card.png",
+    "cover": "media/cover.png",
+    "hero": "media/hero.png",
+    "logo": "media/logo.png"
+  }
+}

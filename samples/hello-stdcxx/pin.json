@@ -1,0 +1,54 @@
+{
+  "sdk_min": "1.0.0-rc15",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.hellostdcxx",
+    "title": "Hello libstdc++",
+    "version": 1,
+    "version_name": "1.0.0",
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "category": "Sample",
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK sample: the full C++ standard library (libstdc++) on Pinstant. Runs a few checks (containers, std::function, string and file streams, regex, random) and shows the results. Esc exits.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    },
+    "third_party": [
+      {
+        "name": "GNU libstdc++ and libgcc (GCC 11.4.0)",
+        "license": "GPL-3.0-or-later WITH GCC-exception-3.1",
+        "url": "https://gcc.gnu.org/"
+      }
+    ]
+  },
+  "build": {
+    "sources": [
+      "src/*.cpp"
+    ],
+    "include": [
+      "src"
+    ],
+    "libs": [],
+    "defines": [],
+    "cflags": [
+      "-Wall",
+      "-Wextra",
+      "-Wno-unused-parameter"
+    ],
+    "stack_size": 262144,
+    "data": [],
+    "cxx_stdlib": "libstdc++"
+  }
+}

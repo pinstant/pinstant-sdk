@@ -76,6 +76,19 @@ static void t_apps(void)
     check(gen == pin_shell_apps_generation(), "apps generation stable without changes");
     char id[65];
     int st;
+    extern int host_shell_stay, host_shell_scans;
+    int scans = host_shell_scans;
+    host_shell_stay = 1;
+    check(pin_shell_launch(a.id) == 1, "staying shell returned");
+    Sleep(1050);
+    pin_shell_poll();
+    check(!pin_shell_app_get(hello, &a) && a.last_played > 0 && host_shell_scans == scans,
+          "last played updated without rescanning the library");
+    host_shell_stay = 2;
+    check(pin_shell_launch(a.id) == 1, "staying shell returned after a library edit");
+    pin_shell_poll();
+    check(host_shell_scans > scans, "changed library rescanned");
+    host_shell_stay = 0;
     check(pin_shell_launch(a.id) < 0 && pin_shell_launch_error()[0], "launch refused on the host with a message");
     check(pin_shell_last_run(id, sizeof id, &st) < 0, "no last run after a normal start");
     struct pin_shell_card_info ci;
@@ -107,6 +120,13 @@ static void t_store(const char *want)
         if (!strcmp(g.id, want)) found = i;
     }
     check(found >= 0, "expected game in the results");
+#ifdef PIN_SHELL_HAS_NEWEST
+    WAIT(pin_shell_store_newest_count() >= 0, 15000);
+    int nn = pin_shell_store_newest_count();
+    check(nn > 0 && nn <= n, "newest: some of the store's games (sort=updated)");
+    check(nn <= 0 || (pin_shell_store_newest(0, &g) == 0 && g.id[0]), "newest: entry 0 is a game");
+    check(pin_shell_store_newest(nn, &g) == -1, "newest: past the end refused");
+#endif
 #ifdef PIN_SHELL_HAS_SYSTEMS
     check(pin_shell_store_compat(want) == 1, "store marks it compatible (X-Pinstant-ABI sent)");
     check(pin_shell_store_compat("no.such.game") == -1, "compat unknown for games not loaded");

@@ -61,6 +61,7 @@ int main(void)
     /* pin_abi.h: the events and suspend-list flags that go with it */
     CHECK(PIN_EV_BACKGROUNDED == 43 && PIN_EV_FOREGROUNDED == 44 && PIN_EV_VIEW_CHANGED == 45);
     CHECK(PIN_BG_NO_INPUT == 1 && PIN_BG_THROTTLED == 2);
+    CHECK(PIN_LIVE_PLACE_REST == 2 && (PIN_LIVE_PLACE_REST & PIN_LIVE_PLACE_UNDER) == 0);
     CHECK(PIN_SUSPEND_F_SAVES_CHANGED == 1 && PIN_SUSPEND_F_STILL == 2);
 
     const struct pin_live_view_api api = { PIN_LIVE_VIEW_ABI, 1, sizeof api, 0,

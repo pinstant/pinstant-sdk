@@ -44,3 +44,4 @@ pinctl.json
 *.json.tmp
 *.bak
 *~
+/ports/quake/dist/ps101/

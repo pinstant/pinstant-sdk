@@ -34,7 +34,7 @@ def make_engine_card(card, hello_pkg):
                          'logo': 'media/systems/nes/logo.png', 'card': 'media/systems/nes/card.png'}}
     _put(card, 'org.test.nesa', {
         'title': 'Alpha NES', 'version': 3, 'version_name': '0.3', 'type': 'engine', 'entry': 'engine.elf',
-        'sdk_api': 1, 'tags': ['emulator'],
+        'sdk_api': 1, 'duo': True, 'tags': ['emulator'],
         'provides': [
             {'format': 'nes', 'name': 'NES', 'extensions': ['.nes'], 'format_api': 1, 'kind': 'system', 'system': nes_sys},
             {'format': 'gb', 'name': 'Game Boy', 'extensions': ['.gb'], 'format_api': 2, 'kind': 'system',

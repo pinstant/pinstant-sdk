@@ -85,7 +85,9 @@ Extra arguments after the project folder are passed to every `pinpub` call.
 6. Prints `pin: published <id> v<version>`. Check the result with
    `pinpub status <id>`.
 
-Screenshots must be 1920x1080 (3 to 10); the video at most 90 s and 1080p.
+Screenshots: 3 to 10, any aspect ratio (each side 360 to 3840); 16:9
+1920x1080 is recommended, as the dashboard and store fill-scale them (crop,
+never stretch); the video at most 90 s and 1080p.
 See [packaging.md](packaging.md#art).
 
 ## Publishing to other stores

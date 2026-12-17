@@ -1,10 +1,12 @@
 /* Canonical one-based helpers and legacy zero-based game slots. MIT. */
+#define PIN_ALLOW_DIRECT_INPUT 1   /* a fake kernel */
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <pinstant/pin.h>
 const struct pin_abi *__pin_abi;
+const struct pin_boot *pin_boot_info(void){return 0;}   /* no INP1 here (OS 7.2 text / deadzone: test_input_text.c) */
 static struct pin_player_state state[8];
 static struct pin_event events[8];static int ne,denied,pause_event;
 void pin_yield(void){}

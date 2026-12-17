@@ -87,3 +87,6 @@ double pgl_time(void) { static double t; return t += 0.001; }
 void pgl_present_bo(const struct v3d_bo *bo, int w, int h, int pitch) { (void)bo; (void)w; (void)h; (void)pitch; fake_presents++; }
 int pgl_filter;
 void (*pgl_present_hook)(void *pixels, int w, int h, int pitch);
+
+// pgl_swap keeps the heartbeat on a skipped frame (pin.h)
+void pin_yield(void) { }

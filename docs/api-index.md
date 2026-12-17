@@ -11,6 +11,8 @@ The headers below are the reference for signatures, units, ownership, permission
 | [pin_auto_update.h](../include/pinstant/pin_auto_update.h) | Shell auto-update helpers |
 | [pin_context_tab.h](../include/pinstant/pin_context_tab.h) | App-owned mini-dashboard tab and contextual controls |
 | [pin_engine_settings.h](../include/pinstant/pin_engine_settings.h) | Engine settings side table (PES1); helpers in pin_engine.h |
+| [pin_dynres.h](../include/pinstant/pin_dynres.h) | Dynamic resolution controller ([dynamic-resolution.md](dynamic-resolution.md)) |
+| [pin_dynres_abi.h](../include/pinstant/pin_dynres_abi.h) | Dynamic resolution report for the performance overlay (PDR1) |
 | [pin_debug_nav.h](../include/pinstant/pin_debug_nav.h) | Development navigation and debug routes |
 | [pin_engine.h](../include/pinstant/pin_engine.h) | Engine-run game lifecycle |
 | [pin_gfx.h](../include/pinstant/pin_gfx.h) | Graphics and display helpers |
@@ -29,6 +31,8 @@ The headers below are the reference for signatures, units, ownership, permission
 | [pin_thread_libc.h](../include/pinstant/pin_thread_libc.h) | Thread library integration |
 | [pin_thread_sync.h](../include/pinstant/pin_thread_sync.h) | Thread synchronization |
 | [pin_threads.h](../include/pinstant/pin_threads.h) | Optional application worker extension |
+| [pin_req.h](../include/pinstant/pin_req.h) | Worker requests (WRQ1): files and sockets from worker threads ([worker-requests.md](worker-requests.md)) |
+| [pin_transfer.h](../include/pinstant/pin_transfer.h) | Transfer progress card for downloads, uploads and installs (PXF1) |
 | [pin_v3d_platform.h](../include/pinstant/pin_v3d_platform.h) | Optional V3D platform extension |
 | [pin_version.h](../include/pinstant/pin_version.h) | SDK release version |
 | [pin_vinput.h](../include/pinstant/pin_vinput.h) | Virtual input interface |

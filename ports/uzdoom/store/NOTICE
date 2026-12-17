@@ -1,0 +1,40 @@
+UZDoom for Pinstant, port revision 1, 15 December 2026
+======================================================
+
+UZDoom e80264406d2f6d6f4995a387dd2e39aabaa350d2
+https://github.com/UZDoom/UZDoom
+Copyright the original Doom, ZDoom, GZDoom and UZDoom authors and contributors.
+See LICENSE, CONTRIBUTORS and the individual source files. The UZDoom executable
+and Pinstant adaptations are distributed under GPL version 3 or later.
+This port is independent of the upstream UZDoom team.
+
+Modified by the Pinstant contributors in December 2026 for AArch64 Pinstant.
+Changes include the platform interface, input and save directories, V3D
+GLES presentation and readback, memory allocation, single-thread execution,
+native mixer and OPL playback. See the patch and adapter in sdk/ports/uzdoom.
+
+No commercial game data or optional non-free resource packs are included.
+The engine loads the cart's own IWAD. The two startup PK3 archives are built
+from UZDoom sources with BUILD_NONFREE disabled. Included font notices are
+inside uzdoom.pk3 under fonts/dynamic.
+
+The UZDoom mark and banner are by Carlos "Cardboard Marty" Sanchez and the
+UZDoom team, copyright 2025 The UZDoom Team. Rendered from UZDoom Flat.svg and
+UZDoom Banner.svg in cyan and white and composed on new geometric backgrounds.
+Store graphics including these adaptations are licensed CC BY-SA 4.0.
+https://creativecommons.org/licenses/by-sa/4.0/
+https://github.com/UZDoom/UZDoom/tree/e80264406d2f6d6f4995a387dd2e39aabaa350d2/branding
+See BRANDING-LICENSE.md. No endorsement is implied.
+
+Includes Pinstant SDK components (MIT), Mesa V3D, SDL headers and GCC runtime
+libraries. See accompanying notices. Uses parts of Chocolate Doom and Crispy
+Doom for MUS, MIDI and GENMIDI playback under GPL-2.0-or-later, and Nuked OPL3,
+copyright 2013-2020 Nuke.YKT, under LGPL-2.1-or-later. These libraries are
+statically linked. The sources and build scripts allow rebuilding with a
+modified library. FreeType is used under the FreeType License. This software
+is based in part on the work of the FreeType Team. Also includes HarfBuzz,
+Abseil, bzip2, WebP, TREX, miniz and LZMA SDK components. See individual
+licences in this folder and in the source distribution.
+
+Source, patches, dependencies and build instructions
+https://pinstant.ezmuze.co.uk/files/source/uzdoom-1/SOURCE.md

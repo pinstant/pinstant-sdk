@@ -23,6 +23,8 @@ int   pinsys_rmtree(uint32_t root, const char *path);
 int   pinsys_write_file(uint32_t root, const char *path, const void *data, size_t len);
 void *pinsys_read_file(uint32_t root, const char *path, size_t *len);
 void  pinsys_account_load(void);
+int pinsys_mkdirs(uint32_t root, const char *path);
+int pinsys_install_dashboard(const char *pkg, const char *id, int version, const char *sha, volatile int *progress);
 int   pinsys_path_ok(const char *p);    // relative, no "..", no "\\", no ':'
 
 // https (pinsys_core.c): libpinhttp's pin_http_enable_pinsys() hands over its
@@ -108,6 +110,7 @@ void  pinsys_ssync_result(struct pinsys_ssync *S, int status, const char *body, 
 int   pinsys_ssync_close(struct pinsys_ssync *S);
 
 #define PINSYS_GAMES "pinstant/games"
+extern void *(*pinsys_read_hook)(uint32_t root, const char *path, size_t *len, int *hit);
 #define PINSYS_SAVES "pinstant/saves"
 #define PINSYS_CACHE "pinstant/cache"
 #define PINSYS_INBOX "pinstant/inbox"

@@ -50,9 +50,13 @@ static size_t scheme_match(const char *url)
 }
 #define TR(r) ((r)->transport ? (r)->transport : T)
 // All transports count milliseconds from the same monotonic clock (pin_abi
-// time_us / 1000 on the console), so any of them can tell the time.
+// time_us / 1000 on the console), so any of them can tell the time. The
+// global one is preferred: a request's own transport may be freed after it
+// (a bridge's guarded transport: pin_bridge_close), and the clock must never
+// point at a freed one (http_close_idle_transport lets go of it).
 static const struct http_transport *clock_t_;
 static uint32_t now(void) { return clock_t_->now_ms(clock_t_->ctx); }
+static void clock_forget(const struct http_transport *t);
 
 // ------------------------------------------------------------ connections --
 static void conn_free(struct http_conn *c, int abort)
@@ -104,6 +108,18 @@ int http_req_phase(const http_req *r)
 void http_close_idle_transport(const struct http_transport *t)
 {
     for (int i = 0; i < NCONN; i++) if (conns[i].state == C_IDLE && conns[i].t == t) conn_free(&conns[i], 0);
+    clock_forget(t);                                     // the caller may free t now
+}
+
+// t is going away: tell the time from the global transport, else from a
+// running request's, else not at all (http_poll then only counts).
+static void clock_forget(const struct http_transport *t)
+{
+    if (!t || clock_t_ != t) return;
+    clock_t_ = 0;
+    if (T && T != t) { clock_t_ = T; return; }
+    for (int i = 0; i < NREQ; i++)
+        if (active[i] && !active[i]->scheme && TR(active[i]) != t) { clock_t_ = TR(active[i]); return; }
 }
 
 // ------------------------------------------------------------- completion --
@@ -528,7 +544,7 @@ int http_request(http_req *r)
     }
     r->scheme = 0;
     if (!TR(r)) return HTTP_ERR_NOTRANSPORT;
-    clock_t_ = TR(r);
+    clock_t_ = T ? T : TR(r);                            // the long-lived one when there is one
     if (!r->method) r->method = "GET";
     if (!r->timeout_ms) r->timeout_ms = 15000;
     if (!r->max_retries) r->max_retries = 3;

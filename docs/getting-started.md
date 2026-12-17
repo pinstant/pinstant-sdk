@@ -56,7 +56,7 @@ pin new com.example.rusty --lang rust --template 3d
 | `[dir]` | Target folder. Default: the last part of the id. |
 | `--template 2d` | (default) A CPU framebuffer with a box you move with the arrows. |
 | `--template 3d` | A spinning triangle drawn by the GPU. `--graphics` picks the graphics API. |
-| `--graphics opengl` | (default for `--template 3d`) OpenGL through pgl, the SDK's OpenGL 1.1 subset. Adds `"libs": ["pgl"]`. |
+| `--graphics opengl` | (default for `--template 3d`) Native pgl with immediate mode and [offline shaders](../tools/shaders/native/README.md). Adds `"libs": ["pgl"]`. |
 | `--graphics vulkan` | A Vulkan starter (C or C++ only) that shows a changing clear colour. Adds `"libs": ["pinvulkan"]`. Needs an OS with the Vulkan GPU interface, which the release OS does not have yet: see [vulkan.md](vulkan.md). |
 | `--lang c\|cpp\|rust` | Language of the template. Default `c`. |
 | `--title T` | Store title. Default: made from the id. |
@@ -166,7 +166,7 @@ it also adds a default `media` set if you leave `media` out.
 |---|---|---|
 | `sources` | `["src/*.c"]` (C), none (Rust) | Glob patterns relative to the project. `**` works. Files ending `.cpp`, `.cc`, `.cxx`, `.c++` compile as C++. A pattern that matches nothing is an error. |
 | `include` | `[]` | Extra include folders (`-I`). |
-| `libs` | `[]` | Extra SDK libraries: `"pgl"` (OpenGL 1.1 subset), `"pinhttp"` (HTTP + verified HTTPS, [https.md](https.md)), `"pinsys"` (shell library), `"pinshell"`, `"pinui"`. `libpin`, `libc` and `libm` are always linked. |
+| `libs` | `[]` | Extra SDK libraries: `"pgl"` (native GL subset), `"pinhttp"` (HTTP + verified HTTPS, [https.md](https.md)), `"pinsys"` (shell library), `"pinshell"`, `"pinui"`. `libpin`, `libc` and `libm` are always linked. |
 | `defines` | `[]` | Preprocessor defines, e.g. `"DEBUG=1"` (becomes `-DDEBUG=1`). |
 | `cflags` | `[]` | Extra compiler flags, added after the SDK's flags. |
 | `cxx_std` | `"c++17"` | C++ standard for C++ files (`-std=`). |

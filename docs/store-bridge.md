@@ -6,13 +6,14 @@ runs the script under limits and answers the same requests a real store
 answers, so the console's store screens, installer and update checks work
 with it unchanged.
 
-Three bridges ship as examples:
+Four bridges ship as examples:
 
 | Bridge | Source | Network |
 |---|---|---|
 | `apps/bridges/folder` | Game files in a folder the user chose | none |
 | `apps/bridges/homebrew-hub` | [Homebrew Hub](https://hh.gbdev.io), the gbdev community's homebrew archive | `hh3.gbdev.io` only |
 | `apps/bridges/pico8-github` | Open-source PICO-8 games on GitHub (search API, no account) | `api.github.com`, `raw.githubusercontent.com`, `avatars.githubusercontent.com` |
+| `apps/bridges/scratchbox` | [ScratchBox](https://scratchbox.dev), the Scratch Everywhere! project site (format `scratch3`; pointer projects marked and sectioned) | `scratchbox.dev` only |
 
 Status: **Phase 1**. A bridge is a package (`"type": "bridge"`) that
 installs like anything else. Once installed, the dashboard lists it as a

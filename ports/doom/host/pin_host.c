@@ -5,7 +5,10 @@
  *
  *   doomhost <game dir> <wad name> <out dir> <script>
  *
- * Script lines: "key <ms> <hid hex> <1|0>", "shot <ms> <name>", "end <ms>".
+ * Script lines: "key <ms> <hid hex> <1|0>", "shot <ms> <name>", "end <ms>",
+ * "pad <ms> <PIN_PAD_* number> <1|0>" and "axis <ms> <PIN_PAD_AXIS_*> <value>"
+ * (player 1's gamepad), "pos <ms>" (print the player's position and angle),
+ * "set <id> <value>" (an engine setting, from the start).
  * Test harness only. Part of the GPL-2.0 Doom engine port (ports/doom).
  */
 #include <stdio.h>
@@ -17,6 +20,8 @@
 #include <pinstant/pin_engine.h>
 #include "audio_host.h"
 #include "i_sound.h"
+#include "doomstat.h"
+#include "d_player.h"
 
 int pin_main(int argc, char **argv);
 
@@ -37,6 +42,9 @@ FILE *host_fopen(const char *path, const char *mode)
 }
 
 /* ---- script ---- */
+static char set_id[8][64], set_val[8][64];
+static int nsets;
+static struct pin_player_state pad1;          /* player 1's pad, from pad/axis lines */
 struct act { uint64_t t; int kind; int hid, down; char name[64]; };
 static struct act acts[512];
 static int nacts, next_act;
@@ -54,6 +62,10 @@ static void load_script(const char *p)
         else if (sscanf(line, "shot %u %63s", &ms, nm) == 2) { a->t = ms * 1000ull; a->kind = 2; strcpy(a->name, nm); nacts++; }
         else if (sscanf(line, "end %u", &ms) == 1) end_us = ms * 1000ull;
         else if (sscanf(line, "event %u %u %d", &ms, &hid, &d) == 3) { a->t = ms * 1000ull; a->kind = 3; a->hid = (int)hid; a->down = d; nacts++; }
+        else if (sscanf(line, "pad %u %u %d", &ms, &hid, &d) == 3) { a->t = ms * 1000ull; a->kind = 4; a->hid = (int)hid; a->down = d; nacts++; }
+        else if (sscanf(line, "axis %u %u %d", &ms, &hid, &d) == 3) { a->t = ms * 1000ull; a->kind = 5; a->hid = (int)hid; a->down = d; nacts++; }
+        else if (sscanf(line, "pos %u", &ms) == 1) { a->t = ms * 1000ull; a->kind = 6; nacts++; }
+        else if (nsets < 8 && sscanf(line, "set %63s %63s", nm, set_val[nsets]) == 2) { strcpy(set_id[nsets++], nm); }
     }
     fclose(f);
 }
@@ -141,6 +153,20 @@ int pin_input_poll(struct pin_event *ev)
     while (next_act < nacts && acts[next_act].t <= now_us) {
         struct act *a = &acts[next_act++];
         if (a->kind == 2) { want_shot = 1; strcpy(shot_name, a->name); continue; }
+        if (a->kind == 4) {
+            pad1.flags |= PIN_PLAYER_F_PAD;
+            if (a->down) pad1.buttons |= 1u << a->hid; else pad1.buttons &= ~(1u << a->hid);
+            memset(ev, 0, sizeof *ev);
+            ev->type = PIN_EV_PAD_BUTTON; ev->device = 1; ev->code = (uint16_t)a->hid; ev->value = a->down; ev->time_us = now_us;
+            return 1;
+        }
+        if (a->kind == 5) { pad1.flags |= PIN_PLAYER_F_PAD; if (a->hid < PIN_PAD_AXES) pad1.axis[a->hid] = (int16_t)a->down; continue; }
+        if (a->kind == 6) {
+            mobj_t *mo = players[consoleplayer].mo;
+            if (mo) printf("host: pos at %llu ms: x %d y %d angle %u deg, menu %d\n", (unsigned long long)(now_us / 1000),
+                           mo->x >> 16, mo->y >> 16, (unsigned)((uint64_t)mo->angle * 360 >> 32), (int)menuactive);
+            continue;
+        }
         memset(ev, 0, sizeof *ev);
         if (a->kind == 3) {
             ev->type = (uint16_t)a->hid; ev->value = a->down; ev->time_us = now_us;
@@ -176,10 +202,39 @@ void pin_fb_present(struct pin_fb *fb) { (void)fb; }
 void pin_fb_clear(struct pin_fb *fb, uint32_t c) { (void)fb; (void)c; }
 int pin_fb_text(struct pin_fb *fb, int x, int y, int s, uint32_t c, const char *t) { (void)fb; (void)y; (void)s; (void)c; (void)t; return x; }
 void pin_screen_size(int *w, int *h) { *w = 1920; *h = 1080; }
+void pin_player_update(void) {}
+int pin_player_pad_pressed(int p, int b) { (void)p; (void)b; return 0; }
+int pin_player_mouse_down(int p, int b) { (void)p; (void)b; return 0; }
+int64_t pin_player_mouse_dx(int p) { (void)p; return 0; }
+int64_t pin_player_mouse_dy(int p) { (void)p; return 0; }
+int pin_player_get(int player, struct pin_player_state *out)
+{
+    if (player != 1 || !out) return PIN_E_INVAL;
+    *out = pad1;
+    out->size = sizeof *out;
+    out->devices = pad1.flags ? 1 : 0;
+    return 0;
+}
+static const char *setting(const char *id)
+{
+    for (int i = 0; i < nsets; i++) if (!strcmp(set_id[i], id)) return set_val[i];
+    return NULL;
+}
+int pin_engine_setting_get(const char *id, char *buf, size_t len)
+{
+    const char *v = setting(id);
+    if (!v) return -1;
+    snprintf(buf, len, "%s", v);
+    return (int)strlen(buf);
+}
+int pin_engine_setting_bool(const char *id, int def) { const char *v = setting(id); return v ? !strcmp(v, "true") : def; }
+int pin_engine_setting_int(const char *id, int def) { const char *v = setting(id); return v ? atoi(v) : def; }
+int pin_engine_settings_changed(void) { static int once; return once ? 0 : (once = 1); }
 
 int main(int argc, char **argv)
 {
     if (argc < 5) { fprintf(stderr, "usage: doomhost <game dir> <wad> <out dir> <script>\n"); return 2; }
+    setvbuf(stdout, NULL, _IONBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
     game_dir = argv[1]; wad_name = argv[2]; out_dir = argv[3];
     load_script(argv[4]);
     abi.size = sizeof abi; abi.abi_major = 1; abi.abi_minor = 14; host_audio_attach(&abi);

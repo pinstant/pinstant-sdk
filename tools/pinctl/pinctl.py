@@ -2,9 +2,14 @@
 """pinctl - control and debug a Pinstant console over the LAN (remote tools).
 
   pinctl pair [ip[:port]] [--name N] pair this PC (type the code the console shows)
+  pinctl --host IP pc status         PC64 build, trial and connection
+  pinctl --host IP pc deploy KIT.zip [--trial]  PC64 network update
+  pinctl --host IP pc confirm|revert            complete or discard a PC trial
   pinctl status                      versions, fps, temperature, memory, network
   pinctl perf                        frame rate / frame time / network counters
   pinctl logs [-f] [--all]           kernel log (-f follows it live)
+  pinctl crashes [--since 3d] [--clear] [--kernel-elf K] [--app-elf ID=ELF]
+                                     last crash (ESR decoded, ELR named) and app hangs by app
   pinctl shot out.png [--scale 2]    screenshot (PNG, or .ppm)
   pinctl key <key> [--down|--up] [--mods ctrl,shift] [--hold MS]
                                      key press: enter, esc, home, f3, a..z, up, 0x4a ...
@@ -13,7 +18,8 @@
   pinctl deploy-os --image boot.img|kernel8.img [--firmware DIR]
                                      boot.img A/B (kernel built with USE_BOOTIMG=1): to tryboot.img + tryboot
                                      to os/next + tryboot (--direct: os/current + reboot)
-  pinctl deploy-shell pkg.tar.zst    to the card inbox and install (also deploy-app)
+  pinctl deploy-shell pkg.tar.zst    a dashboard into system/shells (installed at a restart, on trial)
+  pinctl deploy-app pkg.tar.zst      a game / app / engine to the card inbox and install
   pinctl launch <id> [--defer]       direct dashboard launch (or explicit legacy queue)
   pinctl ui TARGET [ID] | ui --list  navigate dashboard/settings/Home overlay
   pinctl ls <sys:/path|card:/path>   list a directory
@@ -530,11 +536,11 @@ def status_summary(st):
     if pr is None:
         return 'in use: unknown (kernel before the "program" field)'
     f = pr.get('front')
-    front = f'{f["id"]} ({f["kind"]})' if f else 'nothing'
+    front = (f'{f["saver"]} (saver, run by {f["id"]})' if f.get('saver') else f'{f["id"]} ({f["kind"]})') if f else 'nothing'
     behind = ', '.join(f'{x["id"]} ({x["kind"]}, {x["state"]})' for x in pr.get('behind', [])) or 'nothing'
     idle = st.get('input_idle_s')
     idle_s = 'no keyboard / pad / mouse use since boot' if idle is None else f'last keyboard / pad / mouse use {idle} s ago'
-    busy = f and f['kind'] in ('game', 'saver', 'micro') and idle is not None and idle < 600
+    busy = f and f['kind'] in ('game', 'saver', 'modal', 'micro') and idle is not None and idle < 600
     return (f'on screen: {front}; behind: {behind}; suspended: {pr.get("suspended") or "none"}; {idle_s}'
             + ('  << someone may be playing: ask before a deploy or reboot' if busy else ''))
 
@@ -573,8 +579,15 @@ def cmd_perf(a):
                 return
             time.sleep(1)
             continue
-        print(f'{p["fps"]:5.1f} fps  max frame {p["frame_us_max"] / 1000:6.2f} ms  '
-              f'{p["temp_c"]:.1f} C  {p["arm_mhz"]} MHz  rx {p["net"]["rx"]} tx {p["net"]["tx"]}', flush=True)
+        fields = [f'{p["fps"]:5.1f} fps']
+        if p.get('frame_us_max') is not None:
+            fields.append(f'max frame {p["frame_us_max"] / 1000:6.2f} ms')
+        if p.get('temp_c') is not None:
+            fields.append(f'{p["temp_c"]:.1f} C')
+        if p.get('arm_mhz') is not None:
+            fields.append(f'{p["arm_mhz"]} MHz')
+        fields.append(f'rx {p["net"]["rx"]} tx {p["net"]["tx"]}')
+        print('  '.join(fields), flush=True)
         gpu = p.get('gpu')
         if isinstance(gpu, dict) and gpu.get('up'):
             clock = f'{gpu["clock_hz"] / 1000000:g} MHz' if gpu.get('clock_hz') else 'clock unknown'
@@ -713,6 +726,35 @@ def cmd_shot(a):
     print(f'{a.out}  ({len(data) // 1024} KB in {time.time() - t0:.1f} s)')
 
 
+def cmd_burst(a):
+    """A run of frames as the screen showed them (the console records them at
+    its own flips; a screenshot is too slow for anything that moves)."""
+    c = console(a)
+    if a.action == 'arm':
+        q = f'/v1/debug/burst?frames={a.frames}&every={a.every}&scale={a.scale}&start={"front" if a.front else "now"}'
+        c.json('POST', q)
+        print(f'armed: {a.frames} frames, every {a.every} flip(s), 1/{a.scale} size, '
+              + ('from the first flip after the program in front changes' if a.front else 'from now'))
+        return
+    if a.action == 'drop':
+        c.json('DELETE', '/v1/debug/burst')
+        print('dropped')
+        return
+    st = c.json('GET', '/v1/debug/burst')
+    if a.action == 'status' or not st.get('captured'):
+        print(json.dumps(st, separators=(',', ':')))
+        return
+    os.makedirs(a.out, exist_ok=True)
+    for i in range(st['captured']):
+        _, data = c.request('GET', f'/v1/debug/burst?frame={i}', timeout=60)
+        parts = data.split(b'\n', 3)
+        w, h = map(int, parts[1].split())
+        png_write(os.path.join(a.out, f'{a.prefix}{i:03d}.png'), w, h, parts[3][:w * h * 3])
+    with open(os.path.join(a.out, f'{a.prefix}times.json'), 'w') as f:
+        json.dump({'w': st['w'], 'h': st['h'], 't_ms': st['t_ms']}, f)
+    print(f'{st["captured"]} frames {st["w"]}x{st["h"]} over {st["t_ms"][-1]} ms -> {a.out}')
+
+
 PAD_AXES = ('lx', 'ly', 'rx', 'ry', 'lt', 'rt')
 
 
@@ -845,7 +887,7 @@ def activity_refusal(st):
         return unknown
     front = st['program']['front']
     if front is not None:
-        if not isinstance(front, dict) or front.get('kind') not in ('game', 'shell', 'saver', 'micro', 'background'):
+        if not isinstance(front, dict) or front.get('kind') not in ('game', 'shell', 'saver', 'modal', 'micro', 'background'):
             return unknown
         if front['kind'] == 'game':
             return 'a game is on screen; return to the dashboard before deploying or rebooting'
@@ -894,7 +936,7 @@ def cmd_deploy_os(a):
     if a.no_reboot:
         return
     guard_activity(c, 'reboot')
-    c.json('POST', '/v1/reboot', {'tryboot': not a.direct})
+    c.json('POST', '/v1/reboot', {'tryboot': not a.direct, 'save': not a.no_save})
     print('rebooting' + ((' (tryboot into tryboot.img)' if a.image_mode else ' (tryboot into os/next)') if not a.direct else ''))
     if a.direct:
         if a.wait:
@@ -904,21 +946,44 @@ def cmd_deploy_os(a):
     # PC reaches it and confirms; else the console goes back to os/current
     # after 5 minutes. So always wait for it, even without --wait.
     wait_back(c, limit=240)
-    try:
-        r = c.json('POST', '/v1/os/confirm')
-    except SystemExit:
-        r = {}                                   # older kernel: no confirm endpoint
-    if r.get('confirmed'):
-        print('confirmed: ' + ('tryboot.img becomes boot.img' if a.image_mode else 'os/next becomes os/current') +
-              ' after 30 s healthy')
-    else:
-        print('nothing to confirm (an older kernel promotes on its own)')
+    print(confirm_tryboot(c, a.image_mode))
+
+
+def confirm_tryboot(c, image_mode=False, tries=5, pause=2.0):
+    """POST /v1/os/confirm after a tryboot. Only an HTTP 404 (no endpoint) means an
+    older kernel that promotes on its own. Any other failure is an error: the
+    console would go back to os/current after 5 minutes, mid-test."""
+    last = ''
+    for i in range(tries):
+        try:
+            r = c.json('POST', '/v1/os/confirm')
+        except SystemExit as e:
+            last = str(e)
+            if ': HTTP 404' in last:
+                return 'nothing to confirm (an older kernel promotes on its own)'
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            last = f'{type(e).__name__}: {e}'
+        else:
+            if r.get('confirmed'):
+                return ('confirmed: ' + ('tryboot.img becomes boot.img' if image_mode else 'os/next becomes os/current') +
+                        ' after 30 s healthy')
+            return 'nothing to confirm (the console reports no tryboot pending)'
+        if i + 1 < tries:
+            time.sleep(pause)
+    raise SystemExit(f'pinctl: deploy-os: the tryboot confirm failed ({last}); the console goes back to '
+                     'os/current in 5 minutes unless it is confirmed: deploy again')
 
 
 def wait_back(c, limit=90):
+    # "Back" only once the console has really restarted: its uptime is shorter
+    # than the time since the request. A restart the console put off (a game
+    # that can't be suspended, an unsaved state) still answers, with its old
+    # uptime: that is not "back up" (2026-12-12: it printed "back up" anyway).
+    t_req = time.time()
     time.sleep(5)
     end = time.time() + limit
     t_lost = time.time()
+    seen_old = False
     while time.time() < end:
         try:
             c.json('GET', '/v1/hello', timeout=3)
@@ -931,18 +996,112 @@ def wait_back(c, limit=90):
             continue
         try:
             st = c.json('GET', '/v1/status', timeout=5)
-            print(f'back up: kernel {st["kernel"]["build"]}, {st["fps"]} fps')
         except SystemExit as e:
             print(f'back up, but {e} (tokens of a console without a system drive end at reboot: pair again)')
+            return
+        up = st.get('uptime_ms')
+        if up is not None and up / 1000 > time.time() - t_req + 3:
+            if not seen_old:
+                print('waiting: the console has not restarted yet (put off? see "pinctl logs" for "safe stop")')
+                seen_old = True
+            time.sleep(3)
+            continue
+        print(f'back up: kernel {st["kernel"]["build"]}, {st["fps"]} fps')
         return
+    if seen_old:
+        raise SystemExit('pinctl: the console did not restart within %d s: the restart was put off '
+                         '(pinctl logs | grep "safe stop")' % limit)
     raise SystemExit('pinctl: console did not come back within %d s' % limit)
 
 
-def cmd_deploy_pkg(a):
+def pkg_manifest(path):
+    """manifest.json of a .tar.zst package (the zstandard module, else the zstd tool)."""
+    import io
+    import tarfile
+    try:
+        import zstandard
+        with open(path, 'rb') as f:
+            data = zstandard.ZstdDecompressor().stream_reader(f).read()
+    except ImportError:
+        import shutil
+        exe = shutil.which('zstd')
+        if not exe:
+            raise SystemExit('pinctl: reading the package needs zstd: "pip install zstandard" (or the zstd tool)')
+        data = subprocess.check_output([exe, '-dc', path])
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as t:
+        for m in t.getmembers():
+            if m.isfile() and m.name.lstrip('./') == 'manifest.json':
+                return json.load(t.extractfile(m))
+    raise SystemExit(f'pinctl: {path}: no manifest.json in the package')
+
+
+def cmd_deploy_app(a):
+    m = pkg_manifest(a.pkg)
+    if m.get('type') == 'shell':
+        raise SystemExit(f'pinctl: {m.get("id")} is a dashboard (shell) package: use "pinctl deploy-shell" '
+                         '(installed as an app it would sit on the card and never run)')
     c = console(a)
     name = os.path.basename(a.pkg)
     upload(c, 'POST', '/v1/shell/deploy?name=' + q(name), a.pkg, 'card:/pinstant/inbox/' + name)
     print('installing on the console (watch "pinctl logs -f")')
+
+
+UPDATE_DIR = 'sys:/system/tmp/update'
+
+
+def cmd_deploy_shell(a):
+    """A dashboard package into system/shells/<id>/<version>/, the way a store
+    update goes in: staged in system/tmp/update/ as a pending "local" update,
+    installed by the next boot (every file sha256-checked, the version folder
+    replaced atomically), started on trial (a version that does not start is
+    parked and the previous one runs). Before 7.1.1 the app install path put
+    a shell package on the card, where it never ran, and left a stale folder
+    of the same version in place."""
+    import hashlib
+    m = pkg_manifest(a.pkg)
+    sid, v = m.get('id'), m.get('version')
+    if m.get('type') != 'shell':
+        raise SystemExit(f'pinctl: {a.pkg}: package type "{m.get("type")}", not a dashboard (shell): use "pinctl deploy-app"')
+    if not isinstance(sid, str) or not sid or not isinstance(v, int) or v < 0:
+        raise SystemExit(f'pinctl: {a.pkg}: manifest needs an "id" and an integer "version"')
+    c = console(a)
+    if not a.no_reboot:
+        guard_activity(c, 'deploy-shell')
+    try:
+        names = [e.get('name') for e in c.json('GET', '/v1/fs/list?path=' + q(UPDATE_DIR)).get('entries', [])]
+    except SystemExit as e:
+        if 'no system drive' in str(e):
+            raise SystemExit('pinctl: deploy-shell needs the console\'s system drive (sys:)')
+        names = []                                  # no update folder yet
+    if 'pending.json' in names:
+        raise SystemExit(f'pinctl: an update is already waiting for the next restart ({UPDATE_DIR}/pending.json): '
+                         'restart first ("pinctl reboot --wait"), then deploy again; nothing was changed')
+    with open(a.pkg, 'rb') as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    upload(c, 'PUT', '/v1/fs/file?path=' + q(UPDATE_DIR + '/f0.bin'), a.pkg, f'{sid} {v} (staged)')
+    pending = {'store': 'pinctl', 'shell': {'id': sid, 'version': v, 'sha256': sha, 'kind': 'local',
+                                            'from': -1, 'files': ['f0.bin']}}
+    tmp = os.path.join(tempfile.mkdtemp(prefix='pinctl-shell-'), 'pending.json')
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(json.dumps(pending) + '\n')
+    upload(c, 'PUT', '/v1/fs/file?path=' + q(UPDATE_DIR + '/pending.json'), tmp, 'pending.json')
+    if a.no_reboot:
+        print(f'staged: {sid} {v} installs at the next restart, on trial')
+        return
+    c.json('POST', '/v1/reboot', {'tryboot': False, 'save': True})
+    print('rebooting to install it')
+    wait_back(c, limit=150)
+    _, data = c.request('GET', '/v1/logs?since=0')
+    log = data.decode('utf-8', 'replace')
+    lines = [ln for ln in log.splitlines() if f'{sid} {v}' in ln and ('update:' in ln or 'shell:' in ln)]
+    for ln in lines:
+        print('  ' + ln.strip())
+    if f'shell: starting {sid} {v} ' not in log and not any(f'starting {sid} {v} ' in ln for ln in lines):
+        raise SystemExit(f'pinctl: {sid} {v} did not start (see above; "pinctl logs" for the whole boot)')
+    if any('(same manifest)' in ln for ln in lines):
+        print(f'note: this OS (before 7.1.1) kept the {v} folder already there because its manifest is the same; '
+              f'if that copy is damaged, "pinctl rm" sys:/system/shells/{sid}/{v} and deploy again')
+    print(f'{sid} {v} installed and started')
 
 
 UI_TARGETS = (
@@ -1109,10 +1268,11 @@ def cmd_mkdir(a):
 def cmd_reboot(a):
     c = console(a)
     guard_activity(c, 'reboot')
-    c.json('POST', '/v1/reboot', {'tryboot': a.tryboot})
-    print('rebooting' + (' (tryboot)' if a.tryboot else ''))
+    c.json('POST', '/v1/reboot', {'tryboot': a.tryboot, 'save': not a.no_save})
+    print('rebooting' + (' (tryboot)' if a.tryboot else '')
+          + (' without saving a game that is open' if a.no_save else ' (a game that is open or held is saved to the card first)'))
     if a.wait:
-        wait_back(c)
+        wait_back(c, limit=150)   # a restart put off by a game that can't be suspended waits 60 s, then the game is closed
 
 
 def cmd_udpburst(a):
@@ -1175,6 +1335,496 @@ def cmd_revoke(a):
     console(a).json('DELETE', '/v1/tokens/' + a.id)
 
 
+# ----------------------------------------------------------------- crashes --
+# `pinctl crashes`: the console's crash and hang logs (sys:/system/logs),
+# summarised, with addresses turned into function names.
+LOG_DIR = 'sys:/system/logs'
+CRASH_FILES = ('last-crash.log', 'previous.log', 'app-hang.log', 'app-hangs.log')
+
+# The loader's program slots (kernel src/kernel/loader.c slot_mem); app ELFs
+# are static-PIE linked at 0, so an app PC is relative to its slot's base.
+APP_SLOTS = ((0x80000000, 0x40000000, 'game'), (0xC0000000, 0x2C000000, 'shell'),
+             (0xEC000000, 0x0E000000, 'saver/modal'), (0xFA000000, 0x02000000, 'micro'),
+             (0x14000000, 0x02000000, 'bg micro 0'), (0x16000000, 0x02000000, 'bg micro 1'))
+
+# boot.S passes the vector index: 4 groups of (sync, IRQ, FIQ, SError)
+EXC_KIND = ('synchronous', 'IRQ', 'FIQ', 'SError')
+EXC_FROM = ('current EL, SP0', 'current EL, SPx', 'lower EL (AArch64)', 'lower EL (AArch32)')
+ESR_EC = {
+    0x00: 'unknown reason (undefined instruction, or a jump into non-code)',
+    0x01: 'WFI/WFE trapped', 0x07: 'SIMD/FP access trapped', 0x0E: 'illegal execution state',
+    0x15: 'SVC (AArch64)', 0x16: 'HVC (AArch64)', 0x17: 'SMC (AArch64)', 0x18: 'MSR/MRS/system instruction trapped',
+    0x20: 'instruction abort from a lower EL', 0x21: 'instruction abort (bad PC: unmapped or non-executable)',
+    0x22: 'PC alignment fault (jump to a misaligned address: bad function pointer / return address)',
+    0x24: 'data abort from a lower EL', 0x25: 'data abort (bad load/store address, e.g. NULL or freed pointer)',
+    0x26: 'SP alignment fault (stack pointer misaligned: corrupted stack)',
+    0x2C: 'floating-point exception', 0x2F: 'SError interrupt (asynchronous external abort)',
+    0x30: 'breakpoint (lower EL)', 0x31: 'breakpoint', 0x3C: 'BRK instruction (assert / __builtin_trap)',
+}
+DFSC = {0x00: 'address size fault L0', 0x04: 'translation fault L0', 0x05: 'translation fault L1',
+        0x06: 'translation fault L2', 0x07: 'translation fault L3', 0x09: 'access flag fault L1',
+        0x0A: 'access flag fault L2', 0x0B: 'access flag fault L3', 0x0D: 'permission fault L1',
+        0x0E: 'permission fault L2', 0x0F: 'permission fault L3', 0x10: 'synchronous external abort',
+        0x21: 'alignment fault'}
+
+
+def esr_decode(esr):
+    ec, il, iss = esr >> 26 & 0x3F, esr >> 25 & 1, esr & 0x1FFFFFF
+    s = f'EC 0x{ec:02x}: {ESR_EC.get(ec, "exception class 0x%02x" % ec)}'
+    if ec in (0x20, 0x21, 0x24, 0x25):
+        fsc = iss & 0x3F
+        s += f'; {DFSC.get(fsc, "fault status 0x%02x" % fsc)}'
+        if ec in (0x24, 0x25) and iss >> 24 & 1:
+            s += ', write' if iss >> 6 & 1 else ', read'
+    if not il:
+        s += ' (16-bit instruction)'
+    return s
+
+
+def addr_where(pc):
+    """('app', slot base, slot name) for a PC in a program slot, else ('kernel', 0, 'kernel')."""
+    for base, size, name in APP_SLOTS:
+        if base <= pc < base + size:
+            return 'app', base, name
+    return 'kernel', 0, 'kernel'
+
+
+def _tool(*names):
+    import shutil
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+        for d in (os.environ.get('LLVM_BIN', ''), r'C:\Program Files\LLVM\bin', '/usr/lib/llvm/bin', '/opt/homebrew/opt/llvm/bin'):
+            for ext in ('', '.exe'):
+                c = os.path.join(d, n + ext) if d else ''
+                if c and os.path.isfile(c):
+                    return c
+    return None
+
+
+class Symbolizer:
+    """Address -> 'function (file:line)' for one ELF: llvm-symbolizer /
+    llvm-addr2line when there is one, else the nearest symbol from nm."""
+    def __init__(self, elf):
+        self.elf, self.cache, self.syms = elf, {}, None
+        self.tool = _tool('llvm-symbolizer', 'llvm-addr2line')
+
+    def _nm(self):
+        if self.syms is None:
+            self.syms = []
+            nm = _tool('llvm-nm', 'nm', 'aarch64-none-elf-nm', 'aarch64-linux-gnu-nm')
+            if nm:
+                try:
+                    out = subprocess.run([nm, '-n', '-S', '-C', self.elf], capture_output=True, text=True, timeout=60).stdout
+                except (OSError, subprocess.SubprocessError):
+                    out = ''
+                for ln in out.splitlines():
+                    p = ln.split(None, 3)
+                    if len(p) == 4 and p[2].lower() in 'tw':
+                        self.syms.append((int(p[0], 16), int(p[1], 16), p[3]))
+                    elif len(p) == 3 and p[1].lower() in 'tw':
+                        self.syms.append((int(p[0], 16), 0, p[2]))
+        return self.syms
+
+    def nearest(self, a):
+        best = None
+        for s in self._nm():
+            if s[0] > a:
+                break
+            best = s
+        if not best:
+            return None
+        off = a - best[0]
+        if best[1] and off >= best[1] and off > 0x10000:
+            return None
+        return f'{best[2]}+0x{off:x}'
+
+    def __call__(self, a):
+        if a in self.cache:
+            return self.cache[a]
+        r = None
+        if self.tool:
+            try:
+                args = [self.tool, '--obj=' + self.elf, hex(a)] if 'symbolizer' in self.tool else [self.tool, '-f', '-C', '-e', self.elf, hex(a)]
+                out = subprocess.run(args, capture_output=True, text=True, timeout=30).stdout.split('\n')
+                fn, loc = (out + ['', ''])[:2]
+                if fn and fn != '??':
+                    loc = loc.strip()
+                    r = fn.strip() + ('' if not loc or loc.startswith('??') or loc.endswith(':0:0') or loc.endswith(':0') else f' ({loc})')
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if r is None or '(' not in r:
+            n = self.nearest(a)
+            r = n if n and (r is None or n.split('+')[0] == r) else (r or n)
+        self.cache[a] = r or '?'
+        return self.cache[a]
+
+
+def parse_crash_log(text):
+    """Header, kernel build, exception block and log lines of a previous.log / last-crash.log."""
+    import re
+    lines = text.splitlines()
+    d = {'header': lines[0] if lines and lines[0].startswith('#') else '', 'lines': lines, 'exc': None,
+         'build': None, 'exc_at': None}
+    for i, ln in enumerate(lines):
+        if d['build'] is None:
+            m = re.match(r'pinstant ([A-Z][a-z]{2} [ \d]\d \d{4} \d\d:\d\d:\d\d)$', ln.strip())
+            if m:
+                d['build'] = m.group(1)
+        m = re.match(r'!! EXCEPTION type (\d+)', ln)
+        if m:
+            e = {'type': int(m.group(1))}
+            for k in lines[i + 1:i + 4]:
+                m2 = re.match(r'\s+(ESR|ELR|FAR) (0x[0-9a-fA-F]+)', k)
+                if m2:
+                    e[m2.group(1).lower()] = int(m2.group(2), 16)
+            d['exc'], d['exc_at'] = e, i      # the last one wins (a fault while reporting prints again)
+    m = re.match(r'# previous boot \(warm boot #(\d+)[^)]*\) ended by (.+?) after ([\d.]+) s', d['header'])
+    if m:
+        d['boot'], d['why'], d['after_s'] = int(m.group(1)), m.group(2), float(m.group(3))
+    return d
+
+
+def front_programs(lines):
+    """(in front, [alive]) from the loader / teardown lines: a best guess."""
+    import re
+    alive, front = [], None
+    for ln in lines:
+        m = re.match(r'loader: (\S+) loaded \S+ in \d+ ms, heap (\d+)M', ln)
+        if m:
+            pid = m.group(1)
+            if pid in alive:
+                alive.remove(pid)
+            alive.append(pid)
+            if int(m.group(2)) > 32:            # background microapps get 32 MB slots
+                front = pid
+            continue
+        m = re.match(r'abi: (\S+) torn down', ln)
+        if m and m.group(1) in alive:
+            alive.remove(m.group(1))
+            if front == m.group(1):
+                front = None
+    if front is None or front not in alive:
+        big = [p for p in alive if 'dashboard' in p or 'shell' in p]
+        front = big[-1] if big else (alive[-1] if alive else None)
+    return front, alive
+
+
+def parse_hangs(text):
+    import re
+    out = []
+    for ln in text.splitlines():
+        m = re.match(r'(\d+) (\S+) v(\d+) (\S+) pc=0x([0-9a-fA-F]+) (app|kernel) silent=(\d+)ms (.*)$', ln.strip())
+        if m:
+            out.append({'t': int(m.group(1)), 'id': m.group(2), 'ver': int(m.group(3)), 'kind': m.group(4),
+                        'pc': int(m.group(5), 16), 'where': m.group(6), 'silent': int(m.group(7)), 'outcome': m.group(8)})
+    return out
+
+
+def parse_since(s):
+    """Unix seconds, an ISO date/time, or an age: 30m, 12h, 3d, 2w."""
+    import re
+    import datetime as dt
+    if s is None:
+        return None
+    m = re.fullmatch(r'(\d+)([smhdw])', s.strip())
+    if m:
+        return time.time() - int(m.group(1)) * {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}[m.group(2)]
+    if s.strip().isdigit():
+        return float(s)
+    try:
+        t = dt.datetime.fromisoformat(s.strip().replace('Z', '+00:00'))
+    except ValueError:
+        raise SystemExit(f'pinctl: crashes: --since {s!r}: use unix seconds, 2026-12-06[T12:00], or 30m / 12h / 3d')
+    return (t if t.tzinfo else t.astimezone()).timestamp()
+
+
+def fmt_time(t):
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))
+
+
+def _build_stamp(build):
+    """'Dec 12 2026 00:35:32' -> unix time (local), or None."""
+    try:
+        return time.mktime(time.strptime(' '.join(build.split()), '%b %d %Y %H:%M:%S'))
+    except (ValueError, OverflowError, AttributeError):
+        return None
+
+
+def find_kernel_elf(build, roots):
+    """A local kernel8.elf whose banner is 'pinstant <build>' (the kernel's
+    __DATE__ __TIME__, first line of every boot log)."""
+    if not build:
+        return None
+    want = ('pinstant ' + build).encode()
+    t = _build_stamp(build)
+    seen = set()
+    for root in roots:
+        root = os.path.abspath(os.path.expanduser(root))
+        if not os.path.isdir(root):
+            continue
+        depth0 = root.rstrip(os.sep).count(os.sep)
+        for dp, dns, fns in os.walk(root):
+            dns[:] = [x for x in dns if x not in ('.git', 'node_modules', '__pycache__', '.cache')]
+            if dp.count(os.sep) - depth0 >= 6:
+                dns[:] = []
+            for fn in fns:
+                if not fn.endswith('.elf') or 'kernel' not in fn:
+                    continue
+                p = os.path.join(dp, fn)
+                rp = os.path.realpath(p)
+                if rp in seen:
+                    continue
+                seen.add(rp)
+                try:
+                    mt = os.path.getmtime(p)
+                    if t and not (t - 3600 <= mt <= t + 3 * 86400):
+                        continue                      # built long before / after that banner
+                    with open(p, 'rb') as f:
+                        if want in f.read():
+                            return p
+                except OSError:
+                    continue
+    return None
+
+
+def kernel_search_roots(a):
+    roots = list(a.kernel_search or [])
+    env = os.environ.get('PINCTL_KERNEL_SEARCH')
+    if env:
+        roots += env.split(os.pathsep)
+    if not roots:
+        here = os.path.dirname(os.path.abspath(__file__))       # <sdk>/tools/pinctl
+        roots = [os.getcwd(), os.path.normpath(os.path.join(here, '..', '..', '..', '..'))]
+    return roots
+
+
+def _fetch(c, remote):
+    """Bytes of a console file, or None if it isn't there."""
+    r = c.request('GET', '/v1/fs/file?path=' + q(remote), stream=True, timeout=120)
+    data = r.read()
+    return data if r.status == 200 else None
+
+
+def _app_elf_cache(app_id, ver):
+    # not %LOCALAPPDATA%: the Microsoft Store Python redirects writes there,
+    # out of sight of llvm-symbolizer
+    base = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    d = os.path.join(base, 'pinstant', 'pinctl-elf')
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, f'{app_id}-v{ver}.elf')
+
+
+def cmd_crashes(a):
+    c = None
+    logs = {}
+    if a.dir:
+        for n in CRASH_FILES:
+            p = os.path.join(a.dir, n)
+            if os.path.isfile(p):
+                with open(p, 'rb') as f:
+                    logs[n] = f.read().decode(errors='replace')
+    else:
+        c = console(a)
+        for n in CRASH_FILES:
+            d = _fetch(c, f'{LOG_DIR}/{n}')
+            if d is not None:
+                logs[n] = d.decode(errors='replace')
+        if a.save:
+            os.makedirs(a.save, exist_ok=True)
+            for n, t in logs.items():
+                with open(os.path.join(a.save, n), 'w', encoding='utf-8', newline='') as f:
+                    f.write(t)
+    st = None
+    if c:
+        try:
+            st = c.json('GET', '/v1/status')
+        except SystemExit:
+            st = None
+    since = parse_since(a.since)
+    app_elfs = {}
+    for spec in a.app_elf or []:
+        k, _, v = spec.rpartition('=')
+        app_elfs[k or '*'] = v
+    syms = {}
+
+    def sym_for(path):
+        if path and path not in syms:
+            syms[path] = Symbolizer(path)
+        return syms.get(path)
+
+    def app_sym(app_id, ver=None):
+        p = app_elfs.get(app_id) or app_elfs.get('*')
+        if p:
+            return sym_for(p), ''
+        if not c or not app_id:
+            return None, ' (no ELF: --app-elf ID=PATH)'
+        note = ''
+        cache = _app_elf_cache(app_id, ver if ver is not None else 'x')
+        if not os.path.isfile(cache):
+            data = None
+            for root in ('card:/pinstant/games', 'sys:/pinstant/games', 'sys:/system/apps', 'sys:/apps'):
+                data = _fetch(c, f'{root}/{app_id}/game.elf')
+                if data:
+                    m = _fetch(c, f'{root}/{app_id}/manifest.json')
+                    try:
+                        iv = json.loads(m).get('version') if m else None
+                    except ValueError:
+                        iv = None
+                    if ver is not None and iv is not None and iv != ver:
+                        note = f' (installed ELF is v{iv}, the hang was v{ver}: names may be off)'
+                    break
+            if not data:
+                return None, ' (ELF not found on the console: --app-elf ID=PATH)'
+            with open(cache, 'wb') as f:
+                f.write(data)
+        return sym_for(cache), note
+
+    def name(pc, app_id=None, ver=None, ksym=None):
+        where, base, slot = addr_where(pc)
+        if where == 'app':
+            s, note = app_sym(app_id, ver)
+            return f'{app_id or slot}+0x{pc - base:x}' + (f' {s(pc - base)}' if s else '') + note
+        return 'kernel' + (f' {ksym(pc)}' if ksym else '')
+
+    # ---- the last crash
+    crash = parse_crash_log(logs['last-crash.log']) if 'last-crash.log' in logs else None
+    prev = parse_crash_log(logs['previous.log']) if 'previous.log' in logs else None
+    kelf = a.kernel_elf
+    print('== last crash ' + '=' * 58)
+    if not crash:
+        print('no last-crash.log: no crash or hang reset since the logs were cleared')
+    else:
+        same = prev is not None and prev['lines'][1:] == crash['lines'][1:]
+        when = None
+        if same and st and st.get('utc') and st.get('uptime_ms') is not None:
+            import datetime as dt
+            boot = dt.datetime.fromisoformat(st['utc'].replace('Z', '+00:00')).timestamp() - st['uptime_ms'] / 1000
+            when = boot - 11            # the panic screen waits 10 s, then the reset
+        if since and when and when < since:
+            print(f'last crash ~{fmt_time(when)} is before --since')
+        else:
+            print(crash['header'].lstrip('# ') or '(no header)')
+            print('when:    ' + (f'~{fmt_time(when)} (the boot before this one)' if when else
+                                 'the boot before this one' if same else
+                                 'an earlier boot (time not recorded; the previous boot ended normally)'
+                                 if prev else 'not recorded'))
+            print(f'kernel:  built {crash["build"] or "?"}', end='')
+            if not kelf and crash['build']:
+                kelf = find_kernel_elf(crash['build'], kernel_search_roots(a))
+            mismatch = ''
+            if kelf and a.kernel_elf and crash['build']:
+                try:
+                    with open(kelf, 'rb') as f:
+                        if ('pinstant ' + crash['build']).encode() not in f.read():
+                            mismatch = '  (NOT this build: names may be wrong)'
+                except OSError:
+                    pass
+            print(f' -> {kelf}{mismatch}' if kelf else ' (no matching kernel8.elf found: --kernel-elf PATH / --kernel-search DIR)')
+            ks = sym_for(kelf) if kelf else None
+            front, alive = front_programs(crash['lines'][:crash['exc_at'] or len(crash['lines'])])
+            print(f'front:   {front or "?"}' + (f'   (loaded: {", ".join(alive)})' if alive else ''))
+            e = crash['exc']
+            if e:
+                ty = e['type']
+                print(f'type:    {ty} = {EXC_KIND[ty % 4]} exception from {EXC_FROM[ty // 4 % 4]}')
+                if 'esr' in e:
+                    print(f'ESR:     0x{e["esr"]:x}  {esr_decode(e["esr"])}')
+                for k in ('elr', 'far'):
+                    if k in e:
+                        v = e[k]
+                        extra = ''
+                        if k == 'elr' or addr_where(v)[0] == 'app':
+                            extra = '  ' + name(v, front if addr_where(v)[0] == 'app' else None, None, ks)
+                        if k == 'far' and v < 0x10000:
+                            extra += '  (near NULL: a NULL pointer + offset)'
+                        print(f'{k.upper()}:     0x{v:x}{extra}')
+                if e.get('elr', 1 << 20) < 0x80000:
+                    print('         ELR below the kernel image (0x80000): a call through a NULL / garbage function pointer')
+                body = [ln for ln in crash['lines'][1:crash['exc_at']] if ln.strip()]
+            else:
+                print('no "!! EXCEPTION" block: a hang or reset (watchdog / reset line), not a CPU exception')
+                body = [ln for ln in crash['lines'][1:] if ln.strip()]
+            v3d = [ln for ln in crash['lines'] if ('v3d' in ln.lower() or ln.startswith(('pgl:', 'gpu:')))
+                   and any(w in ln.lower() for w in ('err', 'fail', 'fault', 'timeout', 'time out', 'hang', 'reset', 'out of', 'stuck', 'lost'))]
+            print(f'--- last {min(a.lines, len(body))} log lines before it ---')
+            for ln in body[-a.lines:]:
+                print('  ' + ln)
+            print('--- V3D / GPU errors ---' if v3d else 'V3D / GPU errors: none')
+            for ln in v3d[-20:]:
+                print('  ' + ln)
+        if prev and not same:
+            print(f'previous boot: {prev["header"].lstrip("# ")}')
+
+    # ---- hangs
+    hangs = parse_hangs(logs.get('app-hangs.log', ''))
+    if since:
+        hangs = [h for h in hangs if h['t'] >= since]
+    print()
+    print(f'== app hangs: {len(hangs)}' + (' since ' + fmt_time(since) if since else '') + ' ' + '=' * 40)
+    run_kelf = None
+    if any(h['where'] == 'kernel' for h in hangs):
+        rb = (st or {}).get('kernel', {}).get('build')
+        run_kelf = a.kernel_elf or (find_kernel_elf(rb, kernel_search_roots(a)) if rb else None)
+    rks = sym_for(run_kelf) if run_kelf else None
+    groups = {}
+    for h in hangs:
+        groups.setdefault(h['id'], []).append(h)
+    import collections
+    for app_id, hs in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        last = max(hs, key=lambda h: h['t'])
+        vers = sorted({h['ver'] for h in hs})
+        print(f'{app_id}  x{len(hs)}  (v{",".join(map(str, vers))}, {last["kind"]})  last {fmt_time(last["t"])}: {last["outcome"]}')
+        fns = collections.Counter()
+        ex = {}
+        for h in hs:
+            if h['where'] == 'kernel':
+                fn = 'kernel ' + (rks(h['pc']).split(' (')[0].split('+0x')[0] if rks else hex(h['pc']))
+            else:
+                where, base, _ = addr_where(h['pc'])
+                s, note = app_sym(app_id, h['ver'])
+                fn = (s(h['pc'] - base).split(' (')[0].split('+0x')[0] if s else f'+0x{h["pc"] - base:x}')
+                if note:
+                    ex.setdefault('_note', note)
+            fns[fn] += 1
+            ex.setdefault(fn, h['pc'])
+        for fn, n in fns.most_common(5):
+            print(f'    {n:>3}x  {fn}  (e.g. pc 0x{ex[fn]:x})')
+        if ex.get('_note'):
+            print('         ' + ex['_note'].strip())
+    if hangs and rks is None and any(h['where'] == 'kernel' for h in hangs):
+        print('(kernel PCs not named: no kernel8.elf of the running build found; --kernel-elf PATH)')
+    elif rks is not None:
+        print(f'(kernel PCs named with the running kernel {run_kelf}; older hangs may have run another build)')
+    if 'app-hang.log' in logs:
+        hd = dict(ln.split(': ', 1) for ln in logs['app-hang.log'].splitlines()[1:12] if ': ' in ln)
+        if hd.get('pc'):
+            pc = int(hd['pc'].split()[0], 16)
+            lr = int(hd.get('lr', '0').split()[0], 16)
+            ver = int(hd['version']) if hd.get('version', '').isdigit() else None
+            print(f'last hang detail (app-hang.log): {hd.get("app")} v{hd.get("version")}, {hd.get("silent_ms")} ms silent')
+            print(f'    pc {name(pc, hd.get("app"), ver, rks)}')
+            if lr:
+                print(f'    lr {name(lr, hd.get("app"), ver, rks)}')
+
+    # ---- clear
+    if a.clear:
+        if not c:
+            print('\n--clear: only with a console (not --dir)')
+            return
+        print()
+        for n in CRASH_FILES:
+            if n not in logs:
+                continue
+            try:
+                c.json('DELETE', '/v1/fs/file?path=' + q(f'{LOG_DIR}/{n}'))
+                print(f'cleared {LOG_DIR}/{n}')
+            except SystemExit as e:
+                print(f'not cleared: this kernel refused to delete {n} ({e}); skipped')
+                break
+
+
 class _Parser(argparse.ArgumentParser):
     """Argument errors are loud: on stdout and stderr (agents often keep only
     one of them), exit status 2."""
@@ -1198,6 +1848,23 @@ def main(argv=None):
         s = sp.add_parser(name, aliases=list(aliases))
         s.set_defaults(fn=fn)
         return s
+    def cmd_pc(args):
+        import pc64
+        pc64.run(args)
+    def cmd_cart(args):
+        import carts
+        carts.run(args, console)
+    s = add('cart', cmd_cart)
+    s.add_argument('action', choices=('list','install','launch','run','uninstall','home','status','reload','gpu','audio'))
+    s.add_argument('target', nargs='?', help='signed .pcart or Store .tar.zst for install/run, game id for launch/uninstall')
+    s.add_argument('--pc',action='store_true',help='use authenticated PC64 transport')
+    s.add_argument('--key',help='paired PC64 LAN key')
+    s = add('pc', cmd_pc)
+    s.add_argument('action', choices=('status','deploy','confirm','revert'))
+    s.add_argument('image', nargs='?')
+    s.add_argument('--port', type=int, default=7801)
+    s.add_argument('--key', help='path to a paired private PC key')
+    s.add_argument('--trial', action='store_true', help='leave candidate in memory until explicitly confirmed')
     add('hello', cmd_hello)
     s = add('pair', cmd_pair); s.add_argument('target', nargs='?', help='ip[:port] shown in Settings')
     s.add_argument('--name'); s.add_argument('--code')
@@ -1217,6 +1884,23 @@ def main(argv=None):
     s.add_argument('--all', action='store_true', help='whole log ring, not just what is new')
     s.add_argument('--previous', action='store_true',
                    help="the previous boot's log (after a crash, hang or reboot)")
+    s = add('burst', cmd_burst)          # a run of frames at the console's own flips: arm, then get
+    s.add_argument('action', choices=('arm', 'status', 'get', 'drop'))
+    s.add_argument('out', nargs='?', default='burst'); s.add_argument('--prefix', default='f')
+    s.add_argument('--frames', type=int, default=30); s.add_argument('--every', type=int, default=1)
+    s.add_argument('--scale', type=int, default=4, choices=(2, 3, 4, 6, 8))
+    s.add_argument('--front', action='store_true', help='start at the first flip after the program in front changes')
+    s = add('crashes', cmd_crashes, 'crash')
+    s.add_argument('--since', help='only hangs (and a crash) after this: unix seconds, 2026-12-06[T12:00], or 30m / 12h / 3d')
+    s.add_argument('--clear', action='store_true', help='then delete the crash and hang logs (skipped if the kernel refuses)')
+    s.add_argument('--kernel-elf', help='kernel8.elf to name kernel addresses (default: a local one whose banner matches the log)')
+    s.add_argument('--kernel-search', action='append', metavar='DIR',
+                   help='where to look for kernel8.elf builds (repeatable; also $PINCTL_KERNEL_SEARCH)')
+    s.add_argument('--app-elf', action='append', metavar='ID=ELF',
+                   help='a local game.elf for app addresses (default: fetched from the console)')
+    s.add_argument('--lines', type=int, default=30, help='log lines shown before the crash')
+    s.add_argument('--dir', help='read saved logs from this folder instead of the console')
+    s.add_argument('--save', metavar='DIR', help='also save the fetched logs here')
     s = add('shot', cmd_shot, 'screenshot'); s.add_argument('out', nargs='?', default='shot.png')
     s.add_argument('--scale', type=int, default=1, choices=[1, 2, 4])
     s.add_argument('--plane', type=int, metavar='N',
@@ -1239,10 +1923,14 @@ def main(argv=None):
     s = add('deploy-os', cmd_deploy_os); s.add_argument('image')
     s.add_argument('--direct', action='store_true', help='write os/current and reboot normally (no fallback)')
     s.add_argument('--no-reboot', action='store_true'); s.add_argument('--wait', action='store_true')
+    s.add_argument('--no-save', action='store_true',
+                   help='reset at once: a game that is open or held in memory is not saved first (for a wedged console)')
     s.add_argument('--image', dest='image_mode', action='store_true',
                    help='boot.img A/B: send a boot.img (or build one around kernel8.img) as tryboot.img')
     s.add_argument('--firmware', help='Pi firmware folder for building the boot.img (default: the console project\'s)')
-    s = add('deploy-shell', cmd_deploy_pkg, 'deploy-app'); s.add_argument('pkg')
+    s = add('deploy-shell', cmd_deploy_shell); s.add_argument('pkg')
+    s.add_argument('--no-reboot', action='store_true', help='stage it only: it installs at the next restart')
+    s = add('deploy-app', cmd_deploy_app); s.add_argument('pkg')
     s = add('launch', cmd_launch); s.add_argument('id')
     s.add_argument('--defer', action='store_true', help='use the legacy launch queue instead of direct debug launch')
     s = add('ui', cmd_ui); s.add_argument('target', nargs='?'); s.add_argument('id', nargs='?')
@@ -1254,6 +1942,8 @@ def main(argv=None):
     s = add('rm', cmd_rm); s.add_argument('remote')
     s = add('mkdir', cmd_mkdir); s.add_argument('remote')
     s = add('reboot', cmd_reboot); s.add_argument('--tryboot', action='store_true'); s.add_argument('--wait', action='store_true')
+    s.add_argument('--no-save', action='store_true',
+                   help='reset at once: a game that is open or held in memory is not saved first (for a wedged console)')
     s = add('udpburst', cmd_udpburst); s.add_argument('--count', type=int, default=400)
     s.add_argument('--size', type=int, default=1400); s.add_argument('--port', type=int, default=5999)
     s.add_argument('--depth', type=int, default=0, help='socket queue (default: the kernel default)')

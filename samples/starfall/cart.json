@@ -1,0 +1,11 @@
+{
+  "id": "org.pinstant.starfall",
+  "art": "font",
+  "title": "Starfall",
+  "creator": "Pinstant",
+  "category": "Arcade",
+  "release": "1.1",
+  "version": 2,
+  "engine": "2.0",
+  "description": "Catch starlight and avoid broken moons. Move with Left and Right."
+}

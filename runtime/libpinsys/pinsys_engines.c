@@ -6,7 +6,7 @@
 // "emulated" / "native").
 //
 // Resolution rule (the kernel implements the same one at launch):
-// defaults[format] if that engine is installed and provides the format;
+// games[cart] if available, then defaults[format] if that engine is installed and provides the format;
 // else the installed engine with the smallest id (strcmp) providing it;
 // none -> the game needs an engine.
 //
@@ -18,6 +18,7 @@
 #include <string.h>
 #include <pinstant/pin.h>
 #include <pinstant/pinsys.h>
+#include <pinstant/pin_engine_choice.h>
 #include "pinsys_int.h"
 
 #define A (__pin_abi)
@@ -33,12 +34,12 @@ struct prov {
 };
 struct eng {
     char id[65], title[64], version_name[32];
-    int  version, n_prov, n_tags;
+    int  version, n_prov, n_tags, duo;
     char tags[PINSYS_MAX_TAGS][33];
     struct prov prov[MAX_PROVIDES];
 };
 // every installed app that is not an engine; format "" = native
-struct game { char id[65], format[33]; int n_tags; char tags[PINSYS_MAX_TAGS][33]; };
+struct game { char id[65], format[33], override[65]; int selected, n_tags, min_api; char tags[PINSYS_MAX_TAGS][33]; };
 
 static struct eng *engs;
 static int n_engs;
@@ -91,8 +92,9 @@ static void read_provides(struct eng *e, const char *js, const json_tok_t *t, in
         if (dup) continue;
         json_get_str(js, t, n, o, "name", p->name, sizeof p->name);
         int64_t v = 1;
-        json_get_int(js, t, n, o, "format_api", &v);
-        p->api = v < 1 ? 1 : (int)v;
+        if (json_obj_get(js,t,n,o,"format_api")>=0 &&
+            (json_get_int(js,t,n,o,"format_api",&v) || v<1 || v>0x7fffffff)) continue;
+        p->api = (int)v;
         char kind[16] = "";
         json_get_str(js, t, n, o, "kind", kind, sizeof kind);
         p->kind = !strcmp(kind, "system") ? PINSYS_FORMAT_SYSTEM : PINSYS_FORMAT_RUNTIME;
@@ -126,6 +128,15 @@ static void read_provides(struct eng *e, const char *js, const json_tok_t *t, in
 static int read_tags(const char *js, const json_tok_t *t, int n, char (*tags)[33])
 {
     int ta = json_obj_get(js, t, n, 0, "tags"), k = 0;
+    // A capability must survive a full tag list. Mirror the kernel's rule.
+    int mv = json_obj_get(js, t, n, 0, "music_visualiser"), enabled = 0;
+    if (mv >= 0) json_bool(js, &t[mv], &enabled);
+    if (ta >= 0 && t[ta].type == JSON_ARR)
+        for (int i = 0; i < t[ta].size && !enabled; i++) {
+            int v = json_arr_get(t, n, ta, i);
+            if (v >= 0 && json_streq(js, &t[v], "visualiser")) enabled = 1;
+        }
+    if (enabled) strcpy(tags[k++], "visualiser");
     for (int i = 0; ta >= 0 && t[ta].type == JSON_ARR && i < t[ta].size && k < PINSYS_MAX_TAGS; i++) {
         int x = json_arr_get(t, n, ta, i);
         char tag[40];
@@ -168,7 +179,14 @@ static void scan_one(const char *id)
                 e->version = (int)v;
                 read_provides(e, js, t, n, pa);
                 e->n_tags = read_tags(js, t, n, e->tags);
-                if (e->n_prov) n_engs++;
+                int duo = json_obj_get(js, t, n, 0, "duo");
+                if (duo >= 0) json_bool(js, &t[duo], &e->duo);
+                char entry[64] = "game.elf";
+                if (json_get_str(js, t, n, 0, "entry", entry, sizeof entry)) strcpy(entry, "game.elf");
+                snprintf(p, sizeof p, PINSYS_GAMES "/%s/%s", id, entry);
+                struct pin_stat st;
+                if (e->n_prov && (json_get_int(js, t, n, 0, "sdk_api", &v) || v == 1) &&
+                    !A->fs_stat(PIN_ROOT_CARD, p, &st) && st.type == PIN_FT_FILE) n_engs++;
             }
         } else {
             int rq = json_obj_get(js, t, n, 0, "requires");
@@ -182,6 +200,10 @@ static void scan_one(const char *id)
                 memset(g, 0, sizeof *g);
                 snprintf(g->id, sizeof g->id, "%s", id);
                 memcpy(g->format, f, sizeof f);
+                int64_t api = 1;
+                if (f[0] && json_obj_get(js,t,n,rq,"format_api")>=0 &&
+                    (json_get_int(js,t,n,rq,"format_api",&api) || api<1 || api>0x7fffffff)) api = -1;
+                g->min_api = (int)api;
                 g->n_tags = read_tags(js, t, n, g->tags);
             }
         }
@@ -209,6 +231,18 @@ static const struct prov *eng_prov(const struct eng *e, const char *format)
 {
     for (int i = 0; i < e->n_prov; i++) if (!strcmp(e->prov[i].format, format)) return &e->prov[i];
     return 0;
+}
+
+static int select_provider(const struct game *g, const char *def)
+{
+    int selected = -1;
+    for (int k = 0; k < n_engs; k++) {
+        const char *cur = selected < 0 ? 0 : engs[selected].id;
+        const struct prov *p = eng_prov(&engs[k],g->format);
+        if (p && g->min_api>0 && p->api>=g->min_api && pin_engine_prefer(engs[k].id, cur, g->override, def))
+            selected = k;
+    }
+    return selected;
 }
 
 static void build_formats(void)
@@ -281,6 +315,18 @@ static void build_formats(void)
         }
         for (int g = 0; g < n_games; g++) F->n_games += !strcmp(games[g].format, F->format);
     }
+    // Keep the resolved provider on the cart. Do not depend on the size
+    // of the format picker or on two engine titles being different.
+    int overrides = dt ? json_obj_get(djs, dt, dn, 0, "games") : -1;
+    for (int i = 0; i < n_games; i++) {
+        struct game *g = &games[i];
+        g->selected = -1;
+        if (!g->format[0]) continue;
+        if (overrides >= 0) json_get_str(djs, dt, dn, overrides, g->id, g->override, sizeof g->override);
+        char def[72];
+        file_default(djs, dt, dn, g->format, def, sizeof def);
+        g->selected = select_provider(g, def);
+    }
     free(order);
     free(dt);
     free(djs);
@@ -290,7 +336,7 @@ static void build_formats(void)
     needed = n_games ? malloc(sizeof *needed * (size_t)n_games) : 0;
     for (int g = 0; needed && g < n_games; g++) {
         if (!games[g].format[0]) continue;
-        int dup = pinsys_format_find(games[g].format) >= 0;
+        int dup = games[g].selected >= 0;
         for (int j = 0; j < n_needed && !dup; j++) dup = !strcmp(needed[j], games[g].format);
         if (!dup) memcpy(needed[n_needed++], games[g].format, 33);
     }
@@ -301,6 +347,7 @@ static void build_formats(void)
     for (int f = 0; systems && f < n_fmts; f++) if (fmts[f].kind == PINSYS_FORMAT_SYSTEM) systems[n_systems++] = f;
 }
 
+void (*pinsys_formats_scan_tick)(void);   // libpinshell's rescan: draw on between games
 int pinsys_formats_scan(void)
 {
     free(engs); engs = 0; n_engs = 0;
@@ -330,7 +377,7 @@ int pinsys_formats_scan(void)
             memcpy(names[n++], e.name, l + 1);
         }
         A->fs_close(fd);
-        for (int i = 0; i < n; i++) scan_one(names[i]);
+        for (int i = 0; i < n; i++) { scan_one(names[i]); if (pinsys_formats_scan_tick) pinsys_formats_scan_tick(); }
         free(names);
     }
     build_formats();
@@ -395,9 +442,11 @@ int pinsys_game_format(const char *id, char *format, size_t n)
 
 int pinsys_game_needs_engine(const char *id)
 {
-    char f[33];
-    if (pinsys_game_format(id, f, sizeof f) || !f[0]) return 0;
-    return pinsys_format_find(f) < 0;
+    ensure();
+    if (!id || !*id) return 0;
+    for (int i=0; i<n_games; i++)
+        if (!strcmp(games[i].id,id)) return games[i].format[0] && games[i].selected < 0;
+    return 0;
 }
 
 int pinsys_needed_formats(char (*out)[33], int max)
@@ -410,6 +459,19 @@ int pinsys_needed_formats(char (*out)[33], int max)
 // ------------------------------------------------------------ systems and tags (6e)
 int pinsys_system_count(void) { ensure(); return n_systems; }
 
+int pinsys_engine_system(const char *format, const char *engine, struct pinsys_system *out)
+{
+    ensure();
+    if (!format || !engine || !out) return PIN_E_INVAL;
+    for (int i = 0; i < n_engs; i++) if (!strcmp(engs[i].id, engine)) {
+        const struct prov *p = eng_prov(&engs[i], format);
+        if (!p || p->kind != PINSYS_FORMAT_SYSTEM) break;
+        *out = p->sys;
+        return 0;
+    }
+    return PIN_E_NOENT;
+}
+
 int pinsys_system_get(int i, struct pinsys_format *out)
 {
     ensure();
@@ -421,6 +483,23 @@ int pinsys_system_get(int i, struct pinsys_format *out)
 static const struct game *game_find(const char *id)
 {
     for (int g = 0; id && g < n_games; g++) if (!strcmp(games[g].id, id)) return &games[g];
+    return 0;
+}
+
+int pinsys_game_engine(const char *id, struct pinsys_engine *out, int *pinned, int *duo)
+{
+    ensure();
+    const struct game *g = game_find(id);
+    if (!g || g->selected < 0 || !out) return PIN_E_NOENT;
+    const struct eng *e = &engs[g->selected];
+    memset(out, 0, sizeof *out);
+    snprintf(out->id, sizeof out->id, "%s", e->id);
+    snprintf(out->name, sizeof out->name, "%s", e->title);
+    snprintf(out->version_name, sizeof out->version_name, "%s", e->version_name);
+    out->version = e->version;
+    out->format_api = eng_prov(e, g->format)->api;
+    if (pinned) *pinned = !strcmp(g->override, e->id);
+    if (duo) *duo = e->duo;
     return 0;
 }
 
@@ -504,19 +583,29 @@ int pinsys_tags(char (*out)[33], int max)
 }
 
 // ------------------------------------------------------------ set default
-int pinsys_format_set_default(const char *format, const char *engine_id)
+static int set_engine(const char *game, const char *format, const char *engine_id)
 {
+    const char *section = game ? "games" : "defaults";
+    const char *target = game ? game : format;
     if (!format || !format_ok(format)) return pinsys_fail(PIN_E_INVAL, "bad format id");
     if (engine_id && engine_id[0]) {
-        pinsys_formats_scan();                         // the card is the truth
+        ensure();   // invalidated by installation and removal
         int i = pinsys_format_find(format), ok = 0;
-        for (int k = 0; i >= 0 && k < n_engs && !ok; k++) ok = !strcmp(engs[k].id, engine_id) && eng_prov(&engs[k], format);
+        const struct game *g = game ? game_find(game) : NULL;
+        for (int k = 0; i >= 0 && k < n_engs && !ok; k++) {
+            const struct prov *p = eng_prov(&engs[k], format);
+            ok = !strcmp(engs[k].id,engine_id) && p && (!g || (g->min_api>0 && p->api>=g->min_api));
+        }
         if (!ok) return pinsys_fail(PIN_E_NOENT, "%s is not an installed engine for %s", engine_id, format);
     }
     size_t len = 0;
     char *js = pinsys_read_file(PIN_ROOT_CARD, PINSYS_ENGINES_FILE, &len);
     int nt = 0;
     json_tok_t *t = js ? parse_all(js, len, &nt) : 0;
+    if (js && (!t || t[0].type != JSON_OBJ)) {
+        free(t); free(js);
+        return pinsys_fail(PIN_E_INVAL, "invalid engines.json");
+    }
     size_t cap = len + 256, o = 0;
     char *out = malloc(cap), esc[160];
     if (!out) { free(t); free(js); return PIN_E_NOMEM; }
@@ -525,7 +614,7 @@ int pinsys_format_set_default(const char *format, const char *engine_id)
     int first = 1, defs = -1;
     for (int i = 1, m = 0; t && m < t[0].size && i < nt; m++) {      // other members kept as they are
         int key = i, val = i + 1, next = json_next(t, nt, val);
-        if (json_streq(js, &t[key], "defaults")) defs = val;
+        if (json_streq(js, &t[key], section)) defs = val;
         else {
             int ks = t[key].start - 1, ve = t[val].end + (t[val].type == JSON_STR ? 1 : 0);
             OUT("%s%.*s", first ? "" : ",", ve - ks, js + ks);
@@ -533,13 +622,13 @@ int pinsys_format_set_default(const char *format, const char *engine_id)
         }
         i = next;
     }
-    OUT("%s\"defaults\":{", first ? "" : ",");
+    OUT("%s\"%s\":{", first ? "" : ",", section);
     int f2 = 1;
     if (defs >= 0 && t[defs].type == JSON_OBJ)
         for (int i = defs + 1, m = 0; m < t[defs].size && i < nt; m++) {
             int key = i, val = i + 1;
-            char k[40], v[72];
-            if (json_str(js, &t[key], k, sizeof k) > 0 && strcmp(k, format) && format_ok(k) &&
+            char k[72], v[72];
+            if (json_str(js, &t[key], k, sizeof k) > 0 && strcmp(k, target) && (game || format_ok(k)) &&
                 json_str(js, &t[val], v, sizeof v) > 0) {
                 json_escape(esc, sizeof esc, k);
                 OUT("%s%s:", f2 ? "" : ",", esc);
@@ -550,7 +639,7 @@ int pinsys_format_set_default(const char *format, const char *engine_id)
             i = json_next(t, nt, val);
         }
     if (engine_id && engine_id[0]) {
-        json_escape(esc, sizeof esc, format);
+        json_escape(esc, sizeof esc, target);
         OUT("%s%s:", f2 ? "" : ",", esc);
         json_escape(esc, sizeof esc, engine_id);
         OUT("%s", esc);
@@ -562,7 +651,18 @@ int pinsys_format_set_default(const char *format, const char *engine_id)
     free(t);
     free(js);
     if (r < 0) return pinsys_fail(r, "cannot write " PINSYS_ENGINES_FILE);
-    pinsys_formats_scan();
+    if (game) {
+        // Only this cart changed. Do not read hundreds of manifests from
+        // the card on the input thread. Installer changes still rescan.
+        const char *def = pinsys_engine_for(format);
+        for (int i = 0; i < n_games; i++) if (!strcmp(games[i].id, game)) {
+            struct game *g = &games[i];
+            snprintf(g->override, sizeof g->override, "%s", engine_id ? engine_id : "");
+            g->selected = select_provider(g, def ? def : "");
+            fmt_gen++;
+            break;
+        }
+    } else pinsys_formats_scan();
     return 0;
 }
 
@@ -621,4 +721,21 @@ int pinsys_store_engines_for(const char *format, struct pinsys_store_engine *out
     int r = pinsys_store_engines_parse(js, len, format, out, max);
     free(js);
     return r < 0 ? pinsys_fail(r, "engines for %s: bad JSON", format) : r;
+}
+
+int pinsys_format_set_default(const char *format, const char *engine_id)
+{
+    return set_engine(0, format, engine_id);
+}
+
+int pinsys_game_set_engine(const char *id, const char *engine_id)
+{
+    ensure();
+    const struct game *g = game_find(id);
+    if (!g || !g->format[0]) return PIN_E_NOENT;
+    // Keep argument storage independent of the engine registry.
+    char format[33], game[65];
+    snprintf(format, sizeof format, "%s", g->format);
+    snprintf(game, sizeof game, "%s", g->id);
+    return set_engine(game, format, engine_id);
 }

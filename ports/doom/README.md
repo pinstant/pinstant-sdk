@@ -1,4 +1,9 @@
-# Doom engine for Pinstant
+# Crispy Doom engine for Pinstant
+
+The separate [doomgeneric port](../doomgeneric/README.md) uses the same
+Doom carts. The two engines have independent package IDs. Run
+`node ports/common/doom-art.cjs` from the SDK root to regenerate their
+wordmarks and the doomgeneric media set.
 
 A Doom source port packaged as a Pinstant **engine** (PLATFORM_PLAN.md 6d):
 package id `org.pinstant.engine.doom`, `"type": "engine"`, providing the
@@ -6,56 +11,77 @@ format **`doom-wad`** (kind `runtime`, extension `.wad`, `format_api` 1).
 Doom games are separate, code-free packages that say
 `"requires": {"format": "doom-wad"}` and list their IWAD in `content`.
 
-Based on [doomgeneric](https://github.com/ozkl/doomgeneric) (commit in
-`src/UPSTREAM`), which is Chocolate Doom / id Software's Doom source with a
-tiny platform interface. Software renderer, CPU only.
+Based on [Crispy Doom](https://github.com/fabiangreffrath/crispy-doom) 7.2
+(tag and commit in `src/crispy-doom.UPSTREAM`), a limit-raising Chocolate
+Doom fork of id Software's Doom source with a 640x400 renderer, widescreen
+and frame interpolation. Versions 1-3 were based on doomgeneric; the source
+they used is in git history. Software renderer on the CPU; the display
+hardware (the HVS plane scaler) scales and places the picture.
 
 | | |
 |---|---|
-| Picture | Doom's 320x200 paletted screen, shown **4:3**, pillarboxed, **nearest-neighbour** (sharp pixels, no smoothing) |
-| Timing | 35 Hz game tics; a new frame is presented at the next vblank (60 Hz display) |
+| Picture | Crispy renders 640x400 (852x400 widescreen) or the original 320x200 into an 8-bit screen; `src/pin/i_video.c` expands it through the palette into a GPU buffer object and commits it as a display plane with a destination rectangle (4:3 at Doom's 1.2 pixel aspect, square pixels, or stretched) and the filter (nearest = sharp, or smooth). No CPU scaling. |
+| Timing | 35 Hz game tics. Frame rate **Smooth** (Crispy's uncapped mode) draws a new, interpolated frame every vblank (60 fps); **35 fps** draws one per tic. |
 | Keyboard | arrows or **WASD** move (A/D strafe), **Ctrl** fire, **Space** or **E** use, **Shift** run, **Alt** strafe, **1-7** weapons, **Tab** map, **Enter/Esc** menus, F1-F12 as in Doom. Cheats and savegame names use the typed letters. Home is the system overlay. |
-| Sound | DMX PCM effects as native OS voices; MUS/Standard MIDI music through the WAD's GENMIDI instruments and OPL3 emulation, on a separate OS music stream. SFX/music menu volume, linked-effect pitch and spatial pan work. |
-| Gamepads | not yet; keyboard controls are unchanged |
-| Saves | savegames (`doomsav*.dsg`) and `default.cfg` / `chocolate-doom.cfg` go to the **game's** save folder (libc overlay), so cloud sync works per game |
+| Sound | DMX PCM effects as native OS voices (Crispy's pitch shift too); MUS/Standard MIDI music through the WAD's GENMIDI instruments and OPL3 emulation, on a separate OS music stream. |
+| Gamepads | player 1's pad (logical buttons: the OS applies the Xbox/Nintendo layout swap). Left stick: analog move + strafe. Right stick: analog turn (Crispy's cubic curve; strafe while **LT** is held), and with Vertical look on, up/down look. **RT** (digital button or analog trigger) or **Y** fire, **A**/**X** use, **B** run toggle, **L3** jump (Allow jump on) or run toggle, **R3** centre the view (Vertical look on), **LB/RB** previous/next weapon, **Select** automap, **Start** menu, d-pad arrows. The air mouse turns, and looks with Vertical look on. Menus: d-pad or left stick (auto-repeat), **A** confirm (Yes in prompts), **B** back (No in prompts; closes the top menu), **Start** close. Save names: an empty slot starts with the map's name; up/down change the last letter, right adds one, left or **X** removes one. |
+| Engine settings | Home > Game > Engine settings (manifest `settings`, read at start and when changed): **Resolution** 640x400 widescreen (default) / 640x400 / 320x200; **Frame rate** smooth (default) / 35 fps; **Picture shape** 4:3 sharp (default) / 4:3 smooth / square / stretch / stretch smooth; **Turn speed** 1-10; **Stick dead zone** 0-40% (radial); **Always run** (default on); **Vertical look** off (default) / on / inverted; **Allow jump** (default off). Vertical look and jump are Crispy features, not vanilla Doom: levels were not designed for them. |
+| Saves | savegames (`doomsav*.dsg`) and `default.cfg` / `crispy-doom.cfg` go to the root of the **game's** save folder (libc overlay), where versions 1-3 kept them. Crispy loads vanilla saves (so v1-v3 saves load); the saves it writes carry extra Crispy data after the vanilla data, which older versions ignore. |
 | WAD | the launched game's `content[0]` (`pin_engine_content(0)`), read from the game folder (read-only) as `/game/<path>`; fallback: `manifest.json` `content`, then well-known IWAD names |
-| Lifecycle | `QUIT_REQUEST`/`CARD_REMOVED`: save the config and exit; `SUSPENDING`: save the config; `PAUSED`: release held keys (present blocks); `RESUMED`: the game clock skips the paused time |
-| Opened alone | shows "Start one from the dashboard" and exits on Esc/Enter |
+| Lifecycle | `QUIT_REQUEST`/`CARD_REMOVED`: save the config and exit; `SUSPENDING`: save the config; `PAUSED`: release held keys; `RESUMED`: the game clock skips the paused time |
+| Opened alone | shows "Start one from the dashboard" and exits on Esc/Enter or A/B |
+
+## Local Duo
+
+Engine 5 advertises Duo for installed Doom games on OS 7.2. Select a game
+with multiplayer starts and choose Play Duo. Co-op starts at the first
+map. Deathmatch uses that map without monsters. Assign a second controller
+to Player 2 in Devices. Home opens a shared Game tab with Duo layout and
+Quit Duo. The normal Play button keeps the solo path.
+
+The two copies exchange commands at 35 ticks per second over the local
+DU1L link. Each renders its own view. The engine fits each picture into
+the current half. Stretch applies to solo play only. Duo preserves the
+view aspect and plays a single soundtrack. No network permission
+or network server is needed. The host and guest use separate save folders.
 
 ## Licence
 
 **The engine is GPL-2.0** (id Software's Doom source, Chocolate Doom and
-doomgeneric are GPL-2.0-or-later; see [LICENSE](LICENSE)). It links the
-MIT-licensed Pinstant SDK, which is compatible; the resulting `game.elf` is
-distributed under GPL-2.0, so its full source (this folder plus the SDK
-version used) must be available to anyone who receives it. The manifest
-has `"license": "GPL-2.0-only"` and a `source` link.
+Crispy Doom are GPL-2.0-or-later; see [LICENSE](LICENSE) and
+`licenses/CrispyDoom-COPYING.md`). It links the MIT-licensed Pinstant SDK,
+which is compatible; the resulting `game.elf` is distributed under GPL-2.0,
+so its full source (this folder plus the SDK version used) must be
+available to anyone who receives it. The manifest has
+`"license": "GPL-2.0-only"` and a `source` link.
 
 | Part | Licence |
 |---|---|
-| `src/` (Doom/doomgeneric source and the port's `i_pin.c`, `compat/`) | GPL-2.0 ([LICENSE](LICENSE)) |
+| `src/`, `src/doom/` (Crispy Doom) and `src/pin/` (the Pinstant platform layer), `src/compat/` | GPL-2.0 ([LICENSE](LICENSE)) |
 | `src/opl/i_oplmusic.c`, `midifile.h`, `opl.h` | Chocolate Doom GPL-2.0-or-later; pinned source in `chocolate-doom.UPSTREAM` |
 | `src/opl/opl3.c`, `opl3.h` | Nuked OPL3, LGPL-2.1-or-later; full license `Nuked-OPL3-LGPL-2.1.txt`, revision in `nukeykt.UPSTREAM` |
-| New native sound, bounded MIDI reader, OPL output and host tests | GPL-2.0-or-later |
+| Native sound, bounded MIDI reader, OPL output and host tests | GPL-2.0-or-later |
 | `host/` (PC test harness) | GPL-2.0 |
 | `art/make_wad_art.py` | MIT (the script only) |
 | `media/`, `store/screenshots/` (engine art) | made from Freedoom 0.13.0 graphics and frames: BSD-3-Clause, (c) Contributors to the Freedoom project |
 | `games/freedoom*/` (WADs, art made from them) | BSD-3-Clause, Freedoom project (`COPYING.txt`, `CREDITS.txt`) |
 | `games/doom1/` (DOOM shareware) | id Software's shareware terms; not in git |
 
-Port changes in the Doom source are marked `#ifdef PINSTANT`:
-`i_video.c` (frame + palette to `i_pin.c`), `i_input.c` (events from
-`i_pin.c`, typed characters for savegame names), `m_config.c` (config dir =
-save folder root; config load/save enabled; an `fgets` parser because the
-SDK `scanf` has no `%[...]`).
+Crispy's SDL platform code (video, input, joystick, sound, music, ENDOOM,
+globbing) and its network code are not imported. `src/pin/` replaces them:
+`i_pin.c` (entry point, events, keyboard, pad, air mouse, engine settings),
+`i_video.c` (palette, frame to display plane), `i_sound.c` and
+`i_pin_sound.c` (sound), `i_stubs.c` (no ENDOOM or folder listing), `i_duo.c` (local two-player commands) and a small `SDL.h` stand-in for the few SDL calls the
+common code makes (ticks, delay). Changes in Crispy's own files are
+marked `#ifdef PINSTANT` (list in `src/crispy-doom.UPSTREAM`): config and
+saves in the save folder root, configs from versions 1-3 (their key codes
+0xa0-0xa3 for strafe/use/fire), an `fgets` config parser (the SDK `scanf`
+has no `%[...]`), plain stdio in `m_misc.c`, the engine settings applied
+after the config, pad weapon cycling, pad save-name entry and
+`M_PinMenuAtTop`, and the resolution switch.
 
 The music backend uses the instruments already in each IWAD. No soundfont,
 external sample bank, commercial music or newly licensed assets are included.
-Freedoom's BSD license/credits for the existing engine art are staged alongside
-the engine's GPL and Nuked's LGPL license, under distinct filenames. A complete
-SDK/source archive accompanies the staged rebuild artifacts; distribute that
-source with the binary or make the exact corresponding source available. The
-manifest source link points to the modified port, rather than only upstream.
 
 ## Build and package
 
@@ -68,20 +94,14 @@ python tools/pin.py package ports/doom/games/freedoom1
 python tools/pin.py package ports/doom/games/freedoom2
 ```
 
-`pin.json` uses the upstream source list (`src/DOOM_SOURCES`) plus
-`src/i_pin.c`, defines `PI400`, `DOOMGENERIC_RESX=320`,
-`DOOMGENERIC_RESY=200`, flags `-fcommon -fno-strict-aliasing -fwrapv -w`,
-and `src/compat` (stand-ins for `inttypes.h` and `sys/types.h`, which the
-SDK libc lacks). Define `DOOM_SCALE_HVS=1` to let the display scale a
-320x200 plane instead of the CPU, once the kernel honours the plane's
-destination rectangle and `PIN_FILTER_NEAREST` (the v1 kernel stretches the
-first plane to the full screen, smoothed).
+`pin.json` lists every `.c` in `src/`, `src/doom/`, `src/pin/` and
+`src/opl/`, defines `PI400` and `DISABLE_SDL2MIXER`, flags
+`-fcommon -fno-strict-aliasing -fwrapv -w`, and includes `src/compat`
+(stand-ins for headers the SDK libc lacks) and `src/pin` (the `SDL.h`
+stand-in).
 
-Version 2 is built with SDK 1.0.0-rc14 and its full 150-entry table. This SDK still
-uses draft ABI 1.0: rc14 is the SDK/table generation, **not ABI minor 14**. The
-minimum SDK is recorded in the staged manifest and the required table size in
-the ELF note. Older tables are refused at load; audio-output absence is logged
-and handled without crashing.
+Version 4 (Crispy Doom) is built with SDK 1.0.0-rc17 (`sdk_min`).
+Version 3 added the gamepad and engine settings on doomgeneric.
 
 ## Audio implementation and validation
 
@@ -128,10 +148,10 @@ DMX copy lifetime, linked pitch, pan, strict song prefixes, 2000 MIDI mutations,
 GENMIDI truncation and old-table output absence. These are host proofs; HDMI
 output and kernel snapshot restoration still need a Pi test slot.
 
-The sanitizer run found an existing renderer issue: visplane sentinels indexed
-outside 320-byte arrays into neighboring pad fields. Their storage now contains
-real extra elements, and R_CheckPlane also checks the visplane capacity. The
-full gameplay harness passes address/undefined-behavior sanitizers after this fix.
+These audio tests were run on version 3. Version 4 keeps the same sound and
+music code behind Crispy's interface, but `test_audio.py` still expects the
+version 3 file layout and sound API and has not been ported yet; the game
+harness below plays the same audio paths.
 
 ## Games
 
@@ -169,17 +189,21 @@ engine for real (same sources, `i_pin.c` over a fake libpin) on a virtual
 60 Hz clock and writes chosen presented frames:
 
 ```sh
-sh host/build_host.sh /tmp/doomhost.exe          # clang (Windows or Linux)
+python host/build_host.py /tmp/doomhost.exe       # clang (Windows or Linux)
 mkdir run && cd run && printf 'screenblocks 11\nshow_messages 0\n' > default.cfg
 /tmp/doomhost.exe <dir with the wad> freedoom1.wad <out dir> script.txt
 #   script.txt:  shot 92000 d92000      (frame name at a time in ms)
 #                key 5000 29 1          (HID usage, down/up)
 #                end 121000
+#                pad 7000 0 1           (player 1 pad: PIN_PAD_* number, down/up)
+#                axis 9000 1 -32767     (PIN_PAD_AXIS_*, value)
+#                pos 9000               (print the player's position and angle)
+#                set aspect square      (an engine setting, e.g. resolution 320)
 python art/make_wad_art.py --wad freedoom1.wad --out games/freedoom1/media \
     --hero <out dir>/d92000_raw.png --hero-fy 0.45 --icon-crop 95,62,130,128
 ```
 
-(`*_raw.png` = the 320x200 frame sampled back from the 1920x1080 output.)
+(`*_raw.png` = the rendered frame sampled back from the 1920x1080 output. The published art was made with version 3 at 320x200.)
 Used for the published art: Freedoom 1 hero `d92000`, Freedoom 2 hero
 `d66000` (demo loop, `screenblocks 11`); screenshots from the same runs
 with the status bar. Engine art: `--logo-text "DOOM ENGINE"` (the WAD's

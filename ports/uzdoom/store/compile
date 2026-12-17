@@ -1,0 +1,7 @@
+#!/bin/bash
+set -eu
+python3 store/compile.py || { grep -h 'error:' store/*.o.log |head -16;exit 1; }
+aarch64-linux-gnu-gcc -Iinc -mno-outline-atomics -ffunction-sections -fPIE -U_FORTIFY_SOURCE -fno-builtin -O1 -c store/pinlib.c -o store/pinlib.o
+bash store/link
+aarch64-linux-gnu-strip -s gles.elf -o store/game.elf
+ls -lh store/game.elf

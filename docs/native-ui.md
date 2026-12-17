@@ -49,6 +49,9 @@ Re-render when changing UI, and on resume/theme-sensitive redraws. During a syst
 
 ## Text fields and the system keyboard
 
+(For an app that draws its own UI, the OS on-screen keyboard over the app
+is `pin_osk.h` / pinui's `pui_text_field`: docs/on-screen-keyboard.md.)
+
 When the user activates a semantic field, call `ui->text_open` with a bounded
 initial string. The OS supplies the editable field, physical keyboard typing,
 controller navigation, confirm/cancel and on-screen keyboard. A physical USB or

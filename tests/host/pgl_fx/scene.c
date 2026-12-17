@@ -173,11 +173,26 @@ int main(int argc, char **argv)
             s0 = fake_submits;
             fprintf(fake_dump, "FRAME %d\n", 40 + i);
             if (i == 5) { glBindTexture(GL_TEXTURE_2D, noise); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_BYTE, nz); }
+            if (i == 2) {
+                glBindTexture(GL_TEXTURE_2D, ta);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            }
             ordinary(ta, tb, same_f[i]);
             CHECK(pgl_fx_backdrop(0, 0, 0, 1920, 1080, PGL_FX_IF_SAME) != 0);
             pgl_swap();
             CHECK(fake_submits == s0 + same_jobs[i]);
         }
+        // Identical draws, changed filter or spread. Only the identical pair reuses.
+        for (int i = 0; i < 4; i++) {
+            s0 = fake_submits;
+            fprintf(fake_dump, "FRAME %d\n", 46 + i);
+            pgl_fx_blur_spread = i < 2 ? 1.0f : 0.55f;
+            ordinary(ta, tb, 1);
+            CHECK(pgl_fx_backdrop(0, 0, 0, 1920, 1080, PGL_FX_IF_SAME | PGL_FX_FINE_BLUR));
+            pgl_swap();
+            CHECK(fake_submits == s0 + (i % 2 ? 1 : 4));
+        }
+        pgl_fx_blur_spread = 1.0f;
         // a layer over the bottom right of the frame: the centre of its viewport is left of and
         // above the target (run_pgl_fx_tests.py checks the VIEWPORT_OFFSET packets)
         for (int i = 0; i < 2; i++) {
@@ -197,6 +212,39 @@ int main(int argc, char **argv)
             glDisable(GL_BLEND);
             pgl_swap();
             CHECK(fake_submits == s0 + 2);
+        }
+        // a full-resolution layer with PGL_FX_IF_SAME, holding a backdrop (as a dialog's frozen screen):
+        // 0: the flags are new, not hashed. 1: hashed, first key. 2: the same: neither is made.
+        // 3: the draws moved. 4: the same. 5: freed, the same draws: the layer again, the copy kept.
+        // 6: unseen draws before a backdrop: kept for the copy, not on the frame.
+        {
+            static const int lf[7] = { 0, 0, 0, 1, 1, 1, 1 }, ljobs[7] = { 6, 6, 1, 6, 1, 2, 5 };
+            for (int i = 0; i < 7; i++) {
+                s0 = fake_submits;
+                fprintf(fake_dump, "FRAME %d\n", 60 + i);
+                if (i == 5) pgl_fx_layer_free(1);
+                if (i < 6) {
+                    CHECK(pgl_fx_layer_begin(1, 0, 0, 1920, 1080, PGL_FX_LAYER_FULL | PGL_FX_IF_SAME));
+                    ordinary(ta, tb, lf[i]);
+                    CHECK(pgl_fx_backdrop(2, 0, 0, 1920, 1080, PGL_FX_IF_SAME) != 0);
+                    unsigned lt = pgl_fx_layer_end();
+                    CHECK(lt != 0);
+                    glBindTexture(GL_TEXTURE_2D, lt); glEnable(GL_TEXTURE_2D); glDisable(GL_BLEND);
+                    quad(0, 0, 1920, 1080, 1, 1, 1, 1);
+                } else {
+                    pgl_fx_unseen(1);
+                    ordinary(ta, tb, 0);
+                    pgl_fx_unseen(0);
+                    CHECK(pgl_fx_backdrop(3, 0, 0, 1920, 1080, 0) != 0);
+                }
+                pgl_swap();
+                CHECK(fake_submits == s0 + ljobs[i]);
+            }
+            CHECK(pgl_fx_layer_begin(0, 0, 0, 640, 480, 0));        // a half layer cannot hold a backdrop
+            CHECK(pgl_fx_backdrop(2, 0, 0, 1920, 1080, 0) == 0);
+            pgl_fx_layer_end();
+            pgl_swap();
+            pgl_fx_layer_free(1);
         }
         // a job of an effects frame fails: effects stay off, ordinary drawing goes on
         fake_fail_at = fake_submits + 2;

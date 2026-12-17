@@ -1,0 +1,14 @@
+{
+  "id": "ps101",
+  "name": "PS101 Pocket (MT6592)",
+  "backend": "ps101-arm",
+  "target": "armv7a-none-eabi",
+  "cpu": "cortex-a7",
+  "engine_abi": {"cpu":"armv7","abi":"ps101-services","revision":3},
+  "native_cart": {"engine":"2.0","target":"armv7","capabilities":["save","audio"],"player":"builtin"},
+  "display": {"width":640,"height":480,"pixel_format":"RGB565","pitch":1280},
+  "label": "PS101",
+  "delivery": "export",
+  "formats": ["quake-pak"],
+  "publish": false
+}

@@ -310,6 +310,9 @@ pub const PIN_EV_MOUSE_MOVE: u16 = 5;
 pub const PIN_EV_MOUSE_BUTTON: u16 = 6;
 /// value = vertical clicks (+ = away from the player), value2 = horizontal.
 pub const PIN_EV_MOUSE_WHEEL: u16 = 7;
+/// OS 7.2, opt-in (input::text_next): code = HID usage, value = Unicode code
+/// point under the keyboard's layout, value2 = repeat count.
+pub const PIN_EV_TEXT: u16 = 8;
 /// device = id (pads: slot + 1, code = PIN_PAD_KIND_*), value = PIN_DEV_SOURCE_*.
 pub const PIN_EV_DEVICE_ADDED: u16 = 16;
 pub const PIN_DEV_SOURCE_USB: u16 = 0;

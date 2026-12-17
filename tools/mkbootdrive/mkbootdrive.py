@@ -27,7 +27,7 @@ Layout written (3a):
     os/current/kernel8.img + os.json                     os/next/ os/previous/
     system/shells/<id>/<version>/   unpacked shell packages (manifest.json + files, sha256-checked)
     system/shell.json  system/config/  system/stores.json  system/remote.json  system/update.log
-    pak0.pak (optional: Quake shareware data loaded by the firmware as initramfs)
+    (--pak0 is accepted and ignored since OS 7.2: the built-in Quake is retired)
 
 --core stages the CORE image (PLATFORM_PLAN.md 3a, v1.9d): firmware (+ its
 licence files), config.txt, tryboot.txt, os/current/kernel8.img + os.json, an
@@ -156,8 +156,7 @@ def make_bootimg(a, path):
         files.append((fw, open(src, 'rb').read()))
     initramfs = ''
     if getattr(a, 'pak0', None):
-        files.append(('pak0.pak', open(a.pak0, 'rb').read()))
-        initramfs = 'initramfs pak0.pak 0x18000000\n'
+        print('mkbootdrive: --pak0 is ignored: the built-in Quake is retired (OS 7.2); Quake is the com.idsoftware.quake package', file=sys.stderr)
     cfg = CONFIG.format(kernel='kernel8.img', initramfs=initramfs).encode()
     files += [('config.txt', cfg), ('tryboot.txt', cfg),          # start4.elf may read tryboot.txt on a tryboot
               # the firmware passes this in the DTB's /chosen/bootargs: the kernel (USE_BOOTIMG)
@@ -429,9 +428,7 @@ def cmd_stage(a):
                      '(raspberrypi/firmware boot/LICENCE.broadcom and COPYING.linux)')
     initramfs = ''
     if a.pak0:
-        shutil.copy2(a.pak0, os.path.join(out, 'pak0.pak'))
-        initramfs = ('# Quake shareware data (id1/pak0.pak) loaded into RAM at 384 MB for the kernel\n'
-                     'initramfs pak0.pak 0x18000000\n')
+        print('mkbootdrive: --pak0 is ignored: the built-in Quake is retired (OS 7.2); Quake is the com.idsoftware.quake package', file=sys.stderr)
     rd = RAMDISK if getattr(a, 'bootimg', False) else ''
     with open(os.path.join(out, 'config.txt'), 'w', newline='\n') as f:
         f.write(rd + CONFIG.format(kernel='os/current/kernel8.img', initramfs=initramfs))
@@ -521,6 +518,30 @@ def ca_bundle_date(path):
     return f'{m.group(3)}-{mon // 3 + 1:02d}-{int(m.group(2)):02d}' if mon >= 0 and mon % 3 == 0 else None
 
 
+def kernel_built_as(path):
+    """(integer, semver) a kernel was built as: its "PINSTANT-OS-BUILT:<n> <semver>"
+    marker (kernel VERSION file via build.sh, OS 7.1.1 on); None before that."""
+    import re
+    with open(path, 'rb') as f:
+        m = re.search(rb'PINSTANT-OS-BUILT:(\d+) ([0-9A-Za-z.+-]+)\x00', f.read())
+    return (int(m.group(1)), m.group(2).decode()) if m else None
+
+
+def check_os_version(a):
+    """The package's --version / --version-name must be what the kernel says it is,
+    so a dev build of it and the store agree (OS 7.0.0 - 7.1.0 called themselves 7.0.0)."""
+    got = kernel_built_as(a.kernel)
+    if got is None:
+        if a.allow_unmarked_kernel:
+            return
+        raise SystemExit('os-package: the kernel has no "built as" version marker (kernel older than OS 7.1.1, '
+                         'or not built with build.sh): rebuild it, or pass --allow-unmarked-kernel for an old kernel')
+    want_name = a.version_name or f'os.{a.version}'
+    if got != (a.version, want_name):
+        raise SystemExit(f'os-package: the kernel was built as {got[1]} (package {got[0]}), not {want_name} '
+                         f'(package {a.version}): fix the kernel\'s VERSION file and rebuild, or fix --version / --version-name')
+
+
 def cmd_os_package(a):
     """Build the OS system package (type "os"): kernel8.img + os.json at the root, and
     certs/cacert.pem + certs/README.md (Mozilla's roots, MPL-2.0), which the console
@@ -530,6 +551,7 @@ def cmd_os_package(a):
     sys.path.insert(0, os.path.join(sdk, 'tools', 'pinpkg'))
     import pin
     import pinpkg
+    check_os_version(a)
     st = os.path.abspath(a.out)
     if os.path.exists(st):
         shutil.rmtree(st)
@@ -626,6 +648,7 @@ def main():
     p.add_argument('--ca-bundle', help='root bundle to ship as certs/cacert.pem '
                    '(default: the SDK runtime/libpinhttp/ca/cacert.pem)')
     p.add_argument('--no-ca-bundle', action='store_true', help='ship no root bundle')
+    p.add_argument('--allow-unmarked-kernel', action='store_true', help='package a kernel from before OS 7.1.1 (no version marker to check)')
     p = sub.add_parser('bootimg', help='EXPERIMENTAL: build boot.img (boot_ramdisk, 3a v1.9b) + its .json')
     p.add_argument('out'); p.add_argument('--firmware', required=True); p.add_argument('--kernel', required=True)
     p.add_argument('--os-version', type=int, default=1); p.add_argument('--os-version-name'); p.add_argument('--pak0')

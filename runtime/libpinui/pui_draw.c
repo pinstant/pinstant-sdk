@@ -104,11 +104,36 @@ void pui_ring(struct pui_canvas *c, int x, int y, int w, int h, int r, int thick
     shape(c, x, y, w, h, r, thick, argb);
 }
 
-static const struct pui_glyph *glyph(int font, int ch)
+// Text is UTF-8: ASCII, Latin-1 and a few more (pui_codes); anything else is '?'.
+static unsigned utf8_next(const char **ps)
+{
+    const unsigned char *u = (const unsigned char *)*ps;
+    unsigned cp = u[0];
+    int n = 1;
+    if (u[0] >= 0xC0 && u[0] < 0xE0 && (u[1] & 0xC0) == 0x80) { cp = (unsigned)(u[0] & 0x1F) << 6 | (u[1] & 0x3F); n = 2; }
+    else if (u[0] >= 0xE0 && u[0] < 0xF0 && (u[1] & 0xC0) == 0x80 && (u[2] & 0xC0) == 0x80) {
+        cp = (unsigned)(u[0] & 0x0F) << 12 | (unsigned)(u[1] & 0x3F) << 6 | (u[2] & 0x3F); n = 3;
+    } else if (u[0] >= 0xF0 && u[0] < 0xF8 && (u[1] & 0xC0) == 0x80 && (u[2] & 0xC0) == 0x80 && (u[3] & 0xC0) == 0x80) { cp = '?'; n = 4; }
+    else if (u[0] >= 0x80) cp = '?';                   // a stray byte
+    *ps += n;
+    return cp;
+}
+
+static const struct pui_glyph *glyph(int font, unsigned ch)
 {
     if (font < 0 || font >= PUI_FONT_COUNT) font = PUI_FONT_BODY;
-    if (ch < 32 || ch > 127) ch = '?';
-    const struct pui_glyph *g = &pui_faces[font].g[ch - 32];
+    int i = -1;
+    if (ch >= 32 && ch < 128) i = (int)ch - 32;
+    else {
+        int lo = 96, hi = PUI_NCODES - 1;
+        while (lo <= hi) {
+            int m = (lo + hi) / 2;
+            if (pui_codes[m] == ch) { i = m; break; }
+            if (pui_codes[m] < ch) lo = m + 1; else hi = m - 1;
+        }
+    }
+    if (i < 0) i = '?' - 32;
+    const struct pui_glyph *g = &pui_faces[font].g[i];
     if (!g->adv64 && ch != ' ') g = &pui_faces[font].g['?' - 32];
     return g;
 }
@@ -116,7 +141,7 @@ static const struct pui_glyph *glyph(int font, int ch)
 int pui_text_width(int font, const char *s)
 {
     int32_t a = 0;
-    for (; s && *s; s++) a += glyph(font, (unsigned char)*s)->adv64;
+    while (s && *s) a += glyph(font, utf8_next(&s))->adv64;
     return (a + 32) >> 6;
 }
 int pui_font_ascent(int font) { return pui_faces[font < 0 || font >= PUI_FONT_COUNT ? 1 : font].ascent; }
@@ -129,8 +154,8 @@ int pui_font_line(int font)
 int pui_text(struct pui_canvas *c, int font, int x, int baseline, const char *s, uint32_t argb)
 {
     int32_t pen = x << 6;
-    for (; s && *s; s++) {
-        const struct pui_glyph *g = glyph(font, (unsigned char)*s);
+    while (s && *s) {
+        const struct pui_glyph *g = glyph(font, utf8_next(&s));
         int gx = (pen >> 6) + g->ox, gy = baseline + g->oy;
         for (int j = 0; j < g->h; j++) {
             int y = gy + j;

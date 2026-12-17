@@ -76,7 +76,11 @@ static inline int pin_micro_is_background(void)
  * kernel without background ticks it returns PIN_E_NOSYS: just exit). The
  * tick runs on the console's schedule, at most every 10 frames for 2 ms plus
  * spare time; return nonzero to ask for more. No drawing, input or files in
- * it: network, time, memory, badges, toasts. */
+ * it: network, time, memory, badges, toasts. Its memory (image, heap,
+ * stacks) is 32 MB unless the manifest's "background_memory_mb" asks for
+ * 4..64 (rounded up to 4 MB): ask for less and more instances fit; when the
+ * console runs short it evicts the least recently used idle instance, never
+ * one that plays. */
 static inline int pin_micro_background(int (*tick)(uint32_t budget_us))
 {
     int (*f)(int (*)(uint32_t)) = (int (*)(int (*)(uint32_t)))pin_micro_entry_(PIN_MICRO_IX_BACKGROUND);
@@ -123,6 +127,105 @@ static inline const char *pin_micro_open_arg(int argc, char **argv)
     for (int i = 1; i < argc; i++)
         if (argv[i] && !strncmp(argv[i], "open=", 5)) return argv[i] + 5;
     return 0;
+}
+
+/* ---- your own mini-dash tab (docs/minidash-tabs.md) -----------------------
+ * With "minidash_tab": {"id", "title", "icon", "compact": true} in the
+ * manifest, the mini-dash shows an icon tab for you, and opening it runs you
+ * inside its body (about 600 x 680) instead of over the whole screen. The
+ * console says so in argv[1]: "tab=<id> w=<w> h=<h>". "compact": true is
+ * required: it promises you lay yourself out at that size (the console
+ * doesn't scale windows), and without it there is no tab.
+ *
+ *   struct pin_micro_tab_info tab;
+ *   if (pin_micro_tab(&tab)) layout_compact(tab.w, tab.h);   // present a tab.w x tab.h plane
+ *   ...
+ *   if (back_pressed && at_root) pin_micro_tab_unfocus();     // in a tab: the strip gets the input
+ *   else if (back_pressed && at_root) pin_request_quit();
+ *
+ * In a tab, LB / RB are the console's (they change tab: you are paused, not
+ * quit, and carry on when the player comes back); Home closes the mini-dash
+ * and quits you. Your window goes in the body whatever dst_x / dst_y you ask
+ * for: present a plane of exactly w x h. pin_micro_tab_open_full() swaps the
+ * tab for your full window over the mini-dash (for what doesn't fit). */
+struct pin_micro_tab_info { char id[24]; uint32_t w, h; };
+
+static inline uint32_t pin_micro_tab_num_(const char *s, const char *key)
+{
+    size_t k = strlen(key);
+    for (const char *p = s; p && *p; ) {
+        if ((p == s || p[-1] == ' ') && !strncmp(p, key, k)) {
+            uint32_t v = 0;
+            for (p += k; *p >= '0' && *p <= '9'; p++) v = v * 10 + (uint32_t)(*p - '0');
+            return v;
+        }
+        p = strchr(p, ' ');
+        if (p) p++;
+    }
+    return 0;
+}
+
+/* Running in your mini-dash tab? 1 and *out filled (the body size), else 0. */
+static inline int pin_micro_tab(struct pin_micro_tab_info *out)
+{
+    const struct pin_boot *b = pin_boot_info();
+    if (out) memset(out, 0, sizeof *out);
+    if (!b || !b->argv) return 0;
+    for (int i = 1; i < b->argc; i++) {
+        const char *a = b->argv[i];
+        if (!a || strncmp(a, "tab=", 4)) continue;
+        if (out) {
+            size_t n = 0;
+            for (const char *p = a + 4; *p && *p != ' ' && n < sizeof out->id - 1; p++) out->id[n++] = *p;
+            out->w = pin_micro_tab_num_(a, "w=");
+            out->h = pin_micro_tab_num_(a, "h=");
+        }
+        return 1;
+    }
+    return 0;
+}
+
+#ifndef PIN_REQUEST_TAB_UNFOCUS
+#define PIN_REQUEST_TAB_UNFOCUS (1u << 8)   /* sys_request_quit flag: hand the tab strip the input */
+#endif
+/* At your root in a tab, Back hands the input to the tab strip: you stay
+ * loaded, paused, your window shown; A or Down brings you back. 0, or
+ * PIN_E_INVAL when not in a tab (quit then). A kernel without tabs takes it
+ * as a plain quit request, which is what Back at your root did anyway. */
+static inline int pin_micro_tab_unfocus(void)
+{
+    const struct pin_abi *a = __pin_abi;
+    if (!a || !a->sys_request_quit || a->size < offsetof(struct pin_abi, sys_request_quit) + sizeof a->sys_request_quit)
+        return PIN_E_NOSYS;
+    return a->sys_request_quit(PIN_REQUEST_TAB_UNFOCUS);
+}
+
+/* The Media tab owns one shared player below the browser. Allocate the
+ * original w x h once, then lay out from the top using PIN_EV_VIEW_CHANGED
+ * (value = width, value2 = usable height). PIN_EV_INPUT_FOCUS reports
+ * selector/player focus while discovery and rendering continue. Its
+ * value2 includes PIN_FOCUS_FROM_ABOVE for Down from the selector. At the
+ * last row, Down can hand the input to the player if one is visible. */
+#define PIN_REQUEST_TAB_PLAYER (1u << 10)
+static inline int pin_micro_tab_player(void)
+{
+    const struct pin_abi *a = __pin_abi;
+    if (!a || !PIN_ABI_HAS(a, sys_request_quit) || !a->sys_request_quit) return PIN_E_NOSYS;
+    return a->sys_request_quit(PIN_REQUEST_TAB_PLAYER);
+}
+
+#ifndef PIN_REQUEST_TAB_FULL
+#define PIN_REQUEST_TAB_FULL (1u << 9)      /* sys_request_quit flag: quit, open again full */
+#endif
+/* "Open full app" from your tab: you quit and the console opens you again
+ * over the mini-dash, full size, without tab args. 0, or PIN_E_INVAL when not
+ * in a tab. (A kernel without tabs never starts you in one.) */
+static inline int pin_micro_tab_open_full(void)
+{
+    const struct pin_abi *a = __pin_abi;
+    if (!a || !a->sys_request_quit || a->size < offsetof(struct pin_abi, sys_request_quit) + sizeof a->sys_request_quit)
+        return PIN_E_NOSYS;
+    return a->sys_request_quit(PIN_REQUEST_TAB_FULL);
 }
 
 #ifdef __cplusplus

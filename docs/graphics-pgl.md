@@ -60,13 +60,13 @@ Notes:
 - Draw every pixel each frame (or clear first). The two buffers alternate,
   so the back buffer holds the frame before last.
 
-## pgl: OpenGL 1.1 subset on the GPU
+## pgl on the V3D GPU
 
-pgl is the small OpenGL 1.1 subset that GLQuake needs, drawn by the V3D 4.2
-GPU. The GL front-end (state, matrices, immediate mode, texture objects) runs
-on the CPU. It batches consecutive primitives with the same state into one
-draw. The back-end builds V3D control lists and runs one bin + render job per
-frame.
+pgl combines immediate mode and [programmable drawing](../tools/shaders/native/README.md).
+Immediate mode transforms vertices on the CPU and batches consecutive
+primitives with the same state. Programmable draws use GPU buffers and
+offline-compiled vertex and fragment shaders. Both use the same V3D 4.2
+control lists. For runtime GLSL and the wider GLES API use [pgl-gles](gles.md).
 
 ```c
 #include <pinstant/pin.h>
@@ -105,6 +105,8 @@ int pin_main(int argc, char **argv)
 | `void pgl_swap(void)` | End of frame: submit the GPU job, wait for it, present at vsync. |
 | `void pgl_shutdown(void)` | Free every texture and all GPU memory. `pgl_init` can run again afterwards. |
 | `int pgl_width(void)`, `int pgl_height(void)` | The render size. |
+| `int pgl_render_size(int w, int h)` | Draw the frame into `w` x `h` pixels of the same buffers from the next frame on; the display scales it. Coordinates, viewports, `pgl_width()` and textures do not change. `0, 0` = the full size again. `-1` if larger than `pgl_init`'s size or under 16. For a game shown small under the dashboard ([live-view.md](live-view.md)). Not with `pgl_fx` effects. `PGL_HAS_RENDER_SIZE`. |
+| `float pgl_frame_ms(void)` | The last frame's CPU recording plus GPU time in milliseconds, without the wait for vsync: what dynamic resolution measures ([dynamic-resolution.md](dynamic-resolution.md)). `PGL_HAS_FRAME_MS`. |
 | `int pgl_filter` | Scaling filter for the frame plane: `PIN_FILTER_*`. |
 | `int pgl_plane_alpha` | Nonzero: the frame plane is committed with per-pixel alpha (straight), so what lies under it shows where the frame's alpha is below 1. Default 0. Ordinary blending leaves the frame's alpha anywhere: write it with `glColorMask` before `pgl_swap`. For shells over the [live view](live-view.md); `PGL_HAS_PLANE_ALPHA` is defined when the SDK has it. |
 | `void (*pgl_present_hook)(void *pixels, int w, int h, int pitch)` | Called with each finished frame (XRGB8888, non-cacheable GPU memory) just before it is shown. Draw an overlay such as an FPS counter here. Write only; do not read. |
@@ -113,10 +115,13 @@ int pin_main(int argc, char **argv)
 
 ### What is supported
 
+The table covers the immediate-mode path. The [native program guide](../tools/shaders/native/README.md)
+covers buffer objects, vertex arrays, indexed and instanced draws, uniforms and two texture units.
+
 | Area | Supported | Notes |
 |---|---|---|
-| Primitives | `GL_TRIANGLES`, `GL_TRIANGLE_STRIP`, `GL_TRIANGLE_FAN`, `GL_POLYGON`, `GL_QUADS`, `GL_QUAD_STRIP` | Only immediate mode: `glBegin`/`glEnd`. **`GL_POINTS` and `GL_LINES*` draw nothing.** |
-| Vertex data | `glVertex2f`, `glVertex3f`, `glVertex3fv`, `glTexCoord2f(v)`, `glColor3f`, `glColor4f(v)`, `glColor3ubv`, `glColor4ub(v)` | No vertex arrays, no normals, no display lists. |
+| Primitives | `GL_TRIANGLES`, `GL_TRIANGLE_STRIP`, `GL_TRIANGLE_FAN`, `GL_POLYGON`, `GL_QUADS`, `GL_QUAD_STRIP` | Immediate mode uses `glBegin`/`glEnd`. **`GL_POINTS` and `GL_LINES*` draw nothing.** |
+| Vertex data | `glVertex2f`, `glVertex3f`, `glVertex3fv`, `glTexCoord2f(v)`, `glColor3f`, `glColor4f(v)`, `glColor3ubv`, `glColor4ub(v)` | Use the programmable path for vertex arrays. No fixed-function normals or display lists. |
 | Matrices | `glMatrixMode` (`MODELVIEW`, `PROJECTION`), `glLoadIdentity`, `glLoadMatrixf`, `glMultMatrixf`, `glPushMatrix`/`glPopMatrix` (modelview depth 32, projection depth 4), `glOrtho`, `glFrustum`, `glRotatef`, `glTranslatef`, `glScalef` | There is no texture matrix: in `GL_TEXTURE` mode, matrix calls change the modelview matrix. |
 | Enables | `GL_TEXTURE_2D`, `GL_BLEND`, `GL_DEPTH_TEST`, `GL_ALPHA_TEST`, `GL_CULL_FACE` | Other caps are ignored. |
 | Blending | `glBlendFunc` (standard factors) | |
@@ -131,7 +136,7 @@ int pin_main(int argc, char **argv)
 | Filtering | `GL_NEAREST`, `GL_LINEAR`, the four `*_MIPMAP_*` modes | |
 | Wrapping | `GL_REPEAT`; anything else clamps | |
 | Texture env | `GL_MODULATE` (default), `GL_REPLACE` | Other modes behave like `GL_MODULATE`. |
-| Queries | `glGetFloatv`/`glGetIntegerv` (modelview/projection matrix, viewport, `GL_MAX_TEXTURE_SIZE` = 2048), `glGetString`, `glIsEnabled` | `glGetError` always returns `GL_NO_ERROR`. |
+| Queries | `glGetFloatv`/`glGetIntegerv` (modelview/projection matrix, viewport, `GL_MAX_TEXTURE_SIZE` = 2048), `glGetString`, `glIsEnabled` | `glGetError` reports the first pending native program or buffer error. |
 | Sync | `glFinish`, `glFlush` | `glFlush` does nothing; frames run at `pgl_swap`. |
 
 Accepted but **ignored** (no effect): `glFog*`, `glScissor`,
@@ -144,7 +149,7 @@ If your code needs something missing, write it in your game (for example a
 
 ### Limits per frame
 
-The back-end has fixed per-frame buffers: about 150,000 vertices
+The back-end has fixed per-frame buffers: about 150,000 immediate-mode vertices
 (6 MB of vertex memory), 1 MB of binner commands and 3 MB of shader records.
 When the vertex memory is full, further draws in that frame are dropped and
 counted in `pgl_stats.dropped`.
@@ -165,18 +170,16 @@ counted in `pgl_stats.dropped`.
   (the Quake port does this with `-DQUAKE_HUD=1`).
 - **`pgl_swap` waits for the GPU.** GPU and CPU do not overlap in v1
   (submits are synchronous). Keep CPU work per frame small.
-- **Pause blocks.** While the system overlay is open, `pgl_swap` and
-  `pin_fb_present` do not return until the game resumes. Do not measure
-  frame times across a pause; use the `RESUMED` event (see
-  [input.md](input.md)).
+- **Mini-dash.** Keep calling `pgl_swap` or `pin_fb_present` while the
+  mini-dash owns input. Games can [pause simulation](input.md#choosing-whether-to-pause-gameplay)
+  independently. Resync the frame clock after a system pause or suspension.
 
 ## pgl effects (`<pgl/pgl_fx.h>`)
 
 Status: built and host-tested; **not yet run on a Pi** (see
 "Before first use on hardware"). `PGL_FX_API` is 1.
 
-pgl has no programmable shaders and still has none. For interface effects
-there is a narrow addition: four fragment programs compiled for the V3D QPU
+Interface effects use four fragment programs compiled for the V3D QPU
 when the SDK was built (the same offline Mesa flow as pgl's fixed shaders,
 [tools/shaders/fx](../tools/shaders/fx/README.md)), and small off-screen
 passes to feed them. A program that never calls `pgl_fx_*` runs the code it

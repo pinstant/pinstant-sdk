@@ -1,0 +1,41 @@
+{
+  "sdk_min": "1.0.0-rc17",
+  "sdk": "1.0.0",
+  "manifest": {
+    "id": "com.pinstant.sample.multiplayer",
+    "title": "Multiplayer Sample",
+    "version": 1,
+    "version_name": "1.0.0",
+    "type": "game",
+    "category": "Other",
+    "permissions": [
+      "multiplayer"
+    ],
+    "creator": {
+      "id": "pinstant",
+      "name": "Pinstant SDK"
+    },
+    "age_rating": {
+      "system": "PEGI",
+      "value": 3
+    },
+    "description": "SDK sample: matchmaking with libpinmm (pin_mm.h). Quick-matches a two-player lobby, connects directly, and pings the other console once a second. Accepted invites join straight away. Everything is logged.",
+    "license": "MIT",
+    "links": [],
+    "media": {
+      "icon": "media/icon.png",
+      "hero": "media/hero.png",
+      "logo": "media/logo.png",
+      "card": "media/card.png",
+      "cover": "media/cover.png"
+    }
+  },
+  "build": {
+    "sources": ["src/*.c"],
+    "include": ["src"],
+    "libs": ["pinmm"],
+    "defines": [],
+    "cflags": ["-Wall", "-Wextra", "-Wno-unused-parameter"],
+    "stack_size": 262144
+  }
+}

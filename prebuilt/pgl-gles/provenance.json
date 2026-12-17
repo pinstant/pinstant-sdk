@@ -1,0 +1,40 @@
+{
+  "version": "0.1.0",
+  "target": "Pinstant AArch64, Raspberry Pi 4 / 400, V3D 4.2",
+  "mesa": {
+    "repository": "https://gitlab.freedesktop.org/mesa/mesa",
+    "commit": "6be233ccd4e4d24ffa8db6530c67729d2027a21c"
+  },
+  "library": {
+    "file": "aarch64/libpgl-gles.a.zst",
+    "bytes": 18970802,
+    "sha256": "bb75e8ca38d9aabe8798a8868fc44194b56ca9e97a9b9f722330a026c8f7b14f",
+    "zst_bytes": 3842848,
+    "zst_sha256": "1b914512177a7e03ebfdf8e9367ba9f599916e2fbf1ef4b107308891e549eb3e"
+  },
+  "gcc": "11.4.0",
+  "runtime": "Selected private libstdc++ and libgcc objects plus SDK libpinstdcxx. See prebuilt/libstdcxx/provenance.json.",
+  "sources": {
+    "runtime/pgl-gles/aliases.S": "e446efb0afb227dfeed7d8937f7907afe1cb67ed2a7d384fe2ece8cccd7b7890",
+    "runtime/pgl-gles/compat.c": "3215627b50008d3f5fdbcccf4098bc131fbc16da32a443448e0d37a76f8c8f1b",
+    "runtime/pgl-gles/context.c": "aeeb53dc6c8cc2e8cb8bc314c0a434077b44c09f8fe3bf2a22997e144878767c",
+    "runtime/pgl-gles/transport.c": "0f9e957465d091138b8d9568358a42681b439dff6ad0358eccf0f5e4438dc49a",
+    "runtime/pgl-gles/transport.h": "c50bd373fcc1da249e7475ab8872f6be3baa4a9fdbd01e995844c4c484f70d0c",
+    "tools/gles/bundle.py": "158a690f45c6fd46258f2a7c61c1a8bf6600e7978078cd0377a5504afd2c98f3",
+    "tools/gles/cc.py": "89181900043f8973aacd3a7494ae6ee8f3a92dfe6f9bdd864b71916deb44f5df",
+    "tools/gles/cross.ini": "d8231c084e15d7ecd2c3ef89c1a347228a85fbcb1a110e2ceb246618dbba09d4",
+    "tools/gles/pack.py": "f9795012c83c2af4dbc5f6890f4a73f1d2e9387acf855fb3da11744333b35972",
+    "tools/gles/patch.py": "b4a2a5671cd389ffc8109be7a4e13dd08099eacd8259517e6e2da19398fd1dc8",
+    "tools/gles/rebuild.sh": "052c3e8b9a327ca7446ae8cc7a16c6bc5be7eaeef6525aebb12cec3bc976b1cf",
+    "include/pgl/pgl_gles.h": "cc6528eef6aa2732780dc00710176059ac19dec0536d8157b597e5bbdbe4c40e",
+    "include/GLES2/gl2.h": "80f2c16d6543bc5ed3f9431c21fd4825d29af1dd82beab2edf31e377e6e70995",
+    "include/GLES2/gl2ext.h": "4530230062731e45cd7ea0c931eec6f846434e0295a618b8761f09c972d3c669",
+    "include/GLES2/gl2platform.h": "f5da0747540a50be5f44aad264aae45bdf157a192c40f17487dd9a2f99c71b6c",
+    "include/GLES3/gl3.h": "c61394d5166fc7f92db132d4cda66517d3e5e8c14b88267f0529ef298c2333d1",
+    "include/GLES3/gl31.h": "612fc3a3c483baa3b04dfa6be3cb44217ad5ebb92c3af05531dcac2c159b177a",
+    "include/GLES3/gl32.h": "e580e7db6bfc6b86860ae6b02fa27eb9acfe6726bab71f9c268568cdbf80baea",
+    "include/GLES3/gl3ext.h": "6547dc3e6c082e369bfce5237a3e6a60777fd17a1be2aecc047d8e1c8092c6a6",
+    "include/GLES3/gl3platform.h": "a9e060dae5a2b11c5a889b679692b7089a10a7e03ebfbb6cf28217f6e322fb08",
+    "include/KHR/khrplatform.h": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83"
+  }
+}

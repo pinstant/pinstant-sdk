@@ -1,0 +1,13 @@
+glQuake engine for Pinstant
+
+Quake source: Copyright id Software and contributors, GPL-2.0.
+Pinstant platform adapters: Copyright the Pinstant SDK authors, GPL-2.0.
+SDK runtime: MIT; see pinstant-sdk.txt.
+No Quake game data is included in the engine package.
+
+Original procedural package artwork: The Pinstant SDK authors, CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+Artwork generator: ports/quake/art/make_art.py in the SDK source.
+Pirata One font used to render artwork: SIL Open Font License 1.1.
+
+Corresponding source includes ports/quake and the exact SDK revision used.

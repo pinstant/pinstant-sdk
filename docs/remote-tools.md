@@ -1,5 +1,11 @@
 # Remote tools (pinctl)
 
+**PS101 handheld** supports `hello`, `status`, `perf`, `shot`, digital
+`pad` buttons and `release` over Wi-Fi. Use the
+[PS101 USB pairing helper](../../kernel/ps101/handheld/WIFI.md) once per
+boot and pass `--host <address>` to pinctl. The general pairing, mDNS,
+file transfer, logs and deployment features below require other profiles.
+
 Deploy to and debug a Pinstant console over the LAN, from a PC: pair once,
 then take screenshots, read the kernel log live, press keys, copy files,
 install packages, launch games, and deploy a new kernel with a safe
@@ -74,7 +80,8 @@ pinctl lock [--wait 10] | unlock | lock --status   # the hardware lock (see belo
 pinctl udpburst --count 400 --mode frame         # UDP burst-loss measurement
 pinctl deploy-os build/kernel8.img --wait     # os/next + tryboot, falls back if it fails
 pinctl deploy-os build/kernel8.img --direct   # os/current + normal reboot (no fallback)
-pinctl deploy-shell dist/org.pinstant.dashboard-1.tar.zst  # card inbox + install
+pinctl deploy-shell dist/org.pinstant.dashboard-1.tar.zst  # system/shells, installed by a restart, on trial
+pinctl deploy-app dist/com.example.game-3.tar.zst         # games/apps/engines: card inbox + install
 pinctl launch com.idsoftware.quake  # direct dashboard launch, debug endpoint
 pinctl launch com.idsoftware.quake --defer # explicit old launch queue
 pinctl ui dashboard.settings.storage
@@ -84,9 +91,15 @@ pinctl ui --list                    # offline canonical target list
 pinctl ls sys:/os        pinctl ls card:/pinstant/games
 pinctl get sys:/system/update.log     pinctl put local.json sys:/system/config/x.json
 pinctl rm card:/pinstant/inbox/old.tar.zst
-pinctl reboot [--tryboot] [--wait]
+pinctl reboot [--tryboot] [--wait] [--no-save]
 pinctl --rate 256 put big.bin sys:/x.bin    # pace uploads (old kernels only)
 ```
+
+`reboot` and `deploy-os` save first, as the mini-dash's Restart does: a game
+that is open or held in memory is written to the card before the reset (on
+kernels with live run). Nobody is asked at the console; a game that cannot be
+saved puts the restart off, and the log says so. `--no-save` resets at once,
+for a console that is wedged.
 
 The console is found by mDNS as `pinstant.local`, on Ethernet or Wi-Fi
 (it answers on the interface the query came in on). Don't hard-code its IP:
@@ -100,6 +113,43 @@ or `~/.config/pinstant/pinctl.json`, keyed by the console id that
 `deploy-os --wait` and `reboot --wait` look the console up again by name if it
 comes back on another IP (with `--host`, after 20 s without an answer), and
 accept it only if the id matches.
+
+## Crashes and hangs: pinctl crashes
+
+```sh
+pinctl crashes                         # last crash + every app hang, addresses named
+pinctl crashes --since 3d              # only hangs from the last 3 days (also 12h, 2026-12-06, unix s)
+pinctl crashes --kernel-elf build/kernel8.elf --app-elf org.example.game=build/game.elf
+pinctl crashes --save logs/            # keep a copy;  --dir logs/ reads such a copy offline
+pinctl crashes --clear                 # afterwards delete the logs (skipped if the kernel refuses)
+```
+
+It reads `sys:/system/logs/`: `last-crash.log` (the log of the last boot that
+ended in a CPU exception or a hang reset), `previous.log` (the boot before this
+one), `app-hang.log` (detail of the last app the watcher closed) and
+`app-hangs.log` (one line per closed app). It prints:
+
+- **the last crash:** when (only known if it was the boot before this one),
+  the kernel build, the program in front (a guess from the loader lines), the
+  exception vector, the ESR decoded (exception class in words, fault status),
+  ELR and FAR named, the last `--lines` (30) log lines before it, and any
+  V3D / GPU error lines;
+- **app hangs grouped by app:** count, versions, last time and outcome, and
+  the functions the watcher caught the app in (an app that stops
+  heartbeating while running user code is usually spinning there);
+- **the last hang's** pc and lr from `app-hang.log`.
+
+Kernel addresses are named against a `kernel8.elf` whose banner matches the
+log's first line (`pinstant Dec 12 2026 00:35:32`): pinctl searches the
+current folder and the folder above the SDK checkout (or `--kernel-search DIR`,
+`PINCTL_KERNEL_SEARCH`) for one, or takes `--kernel-elf`. App addresses are
+relative to the app's loader slot (game 0x80000000, shell 0xC0000000,
+screensaver / modal 0xEC000000, microapp 0xFA000000, background 0x14000000 /
+0x16000000) and named against its `game.elf`, fetched from the console
+(cached in `~/.cache/pinstant/pinctl-elf`) unless `--app-elf ID=PATH` gives a
+local build; if the installed version is newer than the one that hung, pinctl
+says so. Naming uses `llvm-symbolizer` / `llvm-addr2line` (LLVM's bin folder,
+or `LLVM_BIN`), else the nearest symbol from `llvm-nm` / `nm`.
 
 ## Kernel deploys and tryboot
 
@@ -159,10 +209,11 @@ pinctl status                                     # kernel.build = your build ti
 pinctl logs --all | tail -50                      # boot log: errors?
 pinctl shot check.png                             # what the screen shows
 
-pin package apps/dashboard                        # SDK tree: a shell or game package
-pinctl deploy-shell dist/org.pinstant.dashboard-1.tar.zst
+pin package apps/dashboard                        # SDK tree: a shell package
+pinctl deploy-shell dist/org.pinstant.dashboard-1.tar.zst   # restarts; prints the install and start lines
+pin package apps/mygame                           # a game / app / engine package
+pinctl deploy-app dist/com.example.mygame-1.tar.zst
 pinctl logs -f                                    # watch the install
-pinctl launch org.pinstant.dashboard
 ```
 
 After a tryboot, the boot flow promotes `os/next` to `os/current` once the
@@ -268,8 +319,15 @@ explicit reference fallback.
   and `pinctl shot` (look at the PNG). Then read `pinctl logs --all` for errors.
 - Always use tryboot (the default) for kernels you have not seen boot. Use
   `--direct` only to repeat a kernel that has already booted fine.
-- Games and apps: `pin package`, then `pinctl deploy-shell dist/<pkg>.tar.zst`,
+- Games and apps: `pin package`, then `pinctl deploy-app dist/<pkg>.tar.zst`,
   then `pinctl launch <id>`. Watch `pinctl logs -f` during install and launch.
+- Dashboards (`"type": "shell"`): `pinctl deploy-shell`. It stages the
+  package as a pending update in `sys:/system/tmp/update/`, restarts, and the
+  boot installs it into `system/shells/<id>/<version>/` like a store update
+  (every file checked; from OS 7.1.1 a folder of the same version is
+  replaced atomically). The new version runs on trial: one that does not
+  start is parked and the previous one runs. It refuses when an update is
+  already waiting, and each command refuses the other's package type.
 - Drive the UI with `pinctl key` / `pinctl pad`, then `pinctl shot` to see
   the result. `key home` returns to the dashboard from anything.
 - Never pair from a script without a human reading the code off the screen.

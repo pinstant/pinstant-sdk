@@ -66,9 +66,8 @@ int pin_engine_setting_get(const char *id, char *buf, size_t len);
 int pin_engine_setting_bool(const char *id, int def);     /* toggle: 1 / 0; def if undeclared */
 int pin_engine_setting_int(const char *id, int def);      /* range (or any integer value) */
 /* 1 the first time it is called, then once after each change the player
- * makes; 0 otherwise. While the Engine settings page is open your main loop
- * keeps running (pin_paused() is still 1, input is neutral): keep presenting
- * there, so a change shows behind the panel. */
+ * makes. The Engine settings page leaves the loop running with neutral
+ * input. Keep presenting changes even if you opted into a simulation pause. */
 int pin_engine_settings_changed(void);
 
 /* ---- overlay tab (any app; PIN_E_NOSYS on kernels without it) ---- */

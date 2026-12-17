@@ -25,12 +25,28 @@ W double sqrt(double x) { return __builtin_sqrt(x); }
 W float  sqrtf(float x) { return __builtin_sqrtf(x); }
 W double fabs(double x) { return __builtin_fabs(x); }
 W float  fabsf(float x) { return __builtin_fabsf(x); }
+#if defined(__arm__)
+// ARMv7 lowers integral rounding builtins to calls to these same symbols.
+W double trunc(double x) {
+    dbits b = {.f=x};
+    int e = (int)((b.i >> 52) & 2047) - 1023;
+    if (e < 0) b.i &= UINT64_C(1) << 63;
+    else if (e < 52) b.i &= ~((UINT64_C(1) << (52-e))-1);
+    return b.f;
+}
+W double floor(double x) { double t=trunc(x); return t>x ? t-1 : t; }
+W double ceil(double x) { double t=trunc(x); return t<x ? t+1 : t; }
+W float truncf(float x) { return (float)trunc(x); }
+W float floorf(float x) { return (float)floor(x); }
+W float ceilf(float x) { return (float)ceil(x); }
+#else
 W double floor(double x) { return __builtin_floor(x); }
 W float  floorf(float x) { return __builtin_floorf(x); }
 W double ceil(double x) { return __builtin_ceil(x); }
 W float  ceilf(float x) { return __builtin_ceilf(x); }
 W double trunc(double x) { return __builtin_trunc(x); }
 W float  truncf(float x) { return __builtin_truncf(x); }
+#endif
 #if defined(__aarch64__)                                    // frinta
 W double round(double x) { return __builtin_round(x); }
 W float  roundf(float x) { return __builtin_roundf(x); }

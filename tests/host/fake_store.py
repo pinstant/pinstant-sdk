@@ -92,6 +92,8 @@ class FakeStore:
                 if p == '/api/v1/games':
                     qq = (q.get('q') or [''])[0].lower()
                     gs = [g for g in fs.games() if qq in g['id'] or qq in g['title'].lower()]
+                    if (q.get('sort') or [''])[0] == 'updated':   # newest first: the fake's last-listed games
+                        gs = gs[::-1]
                     return self._send(200, {'games': gs, 'page': 1, 'per_page': 100, 'total': len(gs), 'pages': 1})
                 if p.startswith('/api/v1/games/'):
                     rest = p[len('/api/v1/games/'):].split('/')

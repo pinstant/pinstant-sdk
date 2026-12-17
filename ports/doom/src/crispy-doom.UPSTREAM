@@ -1,0 +1,18 @@
+Crispy Doom (https://github.com/fabiangreffrath/crispy-doom)
+Tag:     crispy-doom-7.2
+Commit:  fdeabe4c23a833534b70aa84a22f1685aae7125d
+License: GPL-2.0-or-later (see COPYING / the port's LICENSE)
+Copyright (C) 1993-1996 id Software, Inc.; (C) 1993-2008 Raven Software;
+(C) 2005-2014 Simon Howard; (C) 2014-2025 Fabian Greffrath and contributors.
+
+Imported: src/*.c,h (the common engine) and src/doom/* (the Doom game code).
+Not imported: SDL platform code (i_video, i_input, i_joystick, i_sound,
+i_sdlsound, i_sdlmusic, i_musicpack, i_flmusic, i_winmusic, gusconf, i_glob,
+i_endoom, midifile), the network code (net_*), setup, textscreen, pcsound,
+opl (the port keeps its own, from Chocolate Doom with Nuked OPL3).
+Platform layer: src/pin/ (Pinstant). Local changes are marked PINSTANT:
+m_config.c (config/save folder, older configs' key codes, fgets parser),
+m_misc.c and w_file.c (plain stdio on every platform), doom/d_main.c
+(engine settings after the config), doom/g_game.c (pad weapon cycling),
+doom/m_menu.c (pad save-name entry, Back at the top menu), doom/m_crispy.c
+(resolution switch from the engine settings).

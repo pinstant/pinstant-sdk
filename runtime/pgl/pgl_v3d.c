@@ -32,6 +32,8 @@
 #include <stdint.h>
 #include "pgl_backend.h"
 #include "pgl_gpu.h"
+#include "pgl_modern.h"
+#include <pinstant/pin_live_surface.h>
 #include "v3d_cl.h"
 #include "pgl_shaders.h"
 #include "pgl_fx_shaders.h"
@@ -80,6 +82,8 @@ static struct frame_res fr[NFRAMES];
 static int cur;
 static struct v3d_bo rcl_bo, gen_bo, talloc_bo, tsda_bo, code_bo, defattr_bo;
 static int W, H, TX, TY;
+static int PW, PH;                              // the pixels the frame is drawn into (pglb_render_size), at most W x H
+static int pend_w, pend_h;                      // ... from the next frame on
 static int ok;
 static uint32_t code_va[PGL_V_COUNT][3];   // VS, CS, FS code addresses
 static uint32_t fx_code_va[PGL_FX_PROGRAM_COUNT];   // effect fragment programs (pgl_fx_shaders.h)
@@ -96,6 +100,7 @@ static int fx_run_passes(float *ms);
 // The frame's draws are also kept in a log while effects are in use, so a
 // range of them can be run again into an off-screen target (pgl_fx).
 struct draw_rec {
+    struct pglm_draw *native;
     uint32_t vb_va, count, fs_u;
     int vp_x, vp_y, vp_w, vp_h;                 // GL viewport (origin bottom-left, frame pixels)
     float depth_n, depth_f;
@@ -138,12 +143,20 @@ enum { T_RASTER, T_LT, T_UB1, T_UB2, T_UIF_NO_XOR, T_UIF_XOR };
 
 struct vtex {
     struct v3d_bo bo;
+    unsigned sampled_frame;
+    int sampled;
+    uint32_t borrowed_va;              // imported image, bo owns only the sampler and uniform block
     int nlevels;                        // full chain allocated
     uint32_t offset[PGL_MAX_LEVELS], padded_h[PGL_MAX_LEVELS];
     uint8_t tiling[PGL_MAX_LEVELS];
     uint32_t ub_pad0;
     uint32_t state_va;                  // TEXTURE_SHADER_STATE (+32: SAMPLER_STATE)
     uint8_t *state_cpu;
+    // Keep the packed bytes in normal CPU memory. Reading the GPU mapping
+    // back one word at a time is particularly expensive on the Pi.
+    uint32_t descriptor[16];
+    uint32_t frozen_va;
+    uint64_t frozen_frame;
     uint32_t unif_va[2];                // FS uniform streams: TEX, TEX_ATEST
     int state_levels, state_min, state_mag, state_ws, state_wt;   // what is packed
     int w0, h0;
@@ -241,6 +254,19 @@ static void store_level(struct vtex *vt, int level, const uint32_t *src, int sw,
     uint8_t *base = (uint8_t *)vt->bo.map + vt->offset[level];
     uint32_t ph = vt->padded_h[level];
     int t = vt->tiling[level];
+    // A 4x4 RGBA utile is 64 contiguous bytes. Upload complete tiles as
+    // four rows to avoid a separate uncached write and address calculation
+    // for each pixel in a streaming texture. Partial updates use the
+    // pixel path below, preserving neighbouring texels.
+    if (t >= T_UIF_NO_XOR && !((x0|y0|w|h)&3)) {
+        for (int y=y0; y<y0+h; y+=4)
+            for (int x=x0; x<x0+w; x+=4) {
+                uint8_t *d=base+uif_off(ph,x,y,t==T_UIF_XOR);
+                const uint32_t *s=src+(size_t)y*sw+x;
+                for (int i=0; i<4; ++i) memcpy(d+i*16, s+(size_t)i*sw, 16);
+            }
+        return;
+    }
     for (int y = y0; y < y0 + h; y++) {
         const uint32_t *s = src + (size_t)y * sw;
         for (int x = x0; x < x0 + w; x++) {
@@ -289,16 +315,16 @@ static void pack_state(struct pgl_tex *t, struct vtex *vt)
         .base_level = 0,
         .max_level = mip ? (uint32_t)(levels - 1) : 0,
         .swizzle_r = SWIZZLE_RED, .swizzle_g = SWIZZLE_GREEN,
-        .swizzle_b = SWIZZLE_BLUE, .swizzle_a = SWIZZLE_ALPHA,
+        .swizzle_b = SWIZZLE_BLUE, .swizzle_a = vt->borrowed_va ? SWIZZLE_ONE : SWIZZLE_ALPHA,
         .texture_type = 4,                           // TEXTURE_DATA_FORMAT_RGBA8
         .image_depth = 1,
         .image_height = (uint32_t)vt->h0,
         .image_width = (uint32_t)vt->w0,
         .array_stride_64_byte_aligned = align_u(vt->offset[0] + vt->padded_h[0] * align_u((uint32_t)vt->w0, 4) * 4, 64) / 64,
-        .texture_base_pointer = vt->bo.offset + vt->offset[0],
+        .texture_base_pointer = vt->borrowed_va ? vt->borrowed_va : vt->bo.offset + vt->offset[0],
     };
     if (ts.level_0_is_strictly_uif) { ts.level_0_ub_pad = vt->ub_pad0; ts.extended = 1; }
-    V3D42_TEXTURE_SHADER_STATE_pack(0, vt->state_cpu, &ts);
+    V3D42_TEXTURE_SHADER_STATE_pack(0, (uint8_t *)vt->descriptor, &ts);
 
     int minf = t->min_filter;
     struct V3D42_SAMPLER_STATE ss = {
@@ -312,7 +338,10 @@ static void pack_state(struct pgl_tex *t, struct vtex *vt)
         .wrap_r = V3D_WRAP_MODE_REPEAT,
         .depth_compare_function = V3D_COMPARE_FUNC_NEVER,
     };
-    V3D42_SAMPLER_STATE_pack(0, vt->state_cpu + 32, &ss);
+    V3D42_SAMPLER_STATE_pack(0, (uint8_t *)vt->descriptor + 32, &ss);
+    for (unsigned j = 0; j < 16; ++j)
+        ((volatile uint32_t *)vt->state_cpu)[j] = vt->descriptor[j];
+    vt->frozen_va = 0;
 
     // FS uniform streams for this texture (TEX at +64, TEX_ATEST at +96)
     for (int v = 0; v < 2; v++) {
@@ -334,6 +363,41 @@ static void pack_state(struct pgl_tex *t, struct vtex *vt)
     vt->state_mag = t->mag_filter;
     vt->state_ws = t->wrap_s;
     vt->state_wt = t->wrap_t;
+}
+
+// V3DV and pgl use the same UIF layout for single-level optimal RGBA8.
+int pglb_import_rgba(struct pgl_tex *t, uint32_t base, uint64_t bytes, unsigned w, unsigned h, int nearest)
+{
+    if (!ok || !base || (base & 4095) || w < 32 || h < 8 || w > 4096 || h > 4096) return -1;
+    struct vtex *vt = t->be;
+    if (vt) return vt->borrowed_va == base && vt->w0 == (int)w && vt->h0 == (int)h ? 0 : -1;
+    vt = calloc(1, sizeof *vt);
+    if (!vt) return -1;
+    if (setup_slices(vt, w, h, 1) > bytes || v3d_bo_create(&vt->bo, 128)) {
+        free(vt);
+        return -1;
+    }
+    vt->state_va = vt->bo.offset;
+    vt->state_cpu = vt->bo.map;
+    vt->state_levels = -1;
+    vt->borrowed_va = base;
+    vt->nlevels = t->levels = 1;
+    vt->w0 = t->w[0] = w;
+    vt->h0 = t->h[0] = h;
+    t->min_filter = t->mag_filter = nearest ? GL_NEAREST : GL_LINEAR;
+    t->wrap_s = t->wrap_t = GL_CLAMP_TO_EDGE;
+    t->external = 1;
+    t->be = vt;
+    n_tex++;
+    return 0;
+}
+
+int pglb_live_texture(struct pgl_tex *t, const struct pin_live_surface_api *api, unsigned radius, uint64_t *serial)
+{
+    const struct vtex *vt = t->be;
+    if (!ok || !api || api->abi_major!=PIN_LIVE_SURFACE_ABI || api->size<sizeof *api || !api->resolve_uif || vt->tiling[0] < T_UIF_NO_XOR ||
+        vt->w0 != t->w[0] || vt->h0 != t->h[0]) return -1;
+    return api->resolve_uif(vt->bo.handle,vt->offset[0],vt->w0,vt->h0,radius,serial);
 }
 
 void pglb_tex_delete(struct pgl_tex *t)
@@ -377,6 +441,25 @@ void pglb_tex_update(struct pgl_tex *t, int level, int x, int y, int w, int h)
         n_tex++;
     }
     if (level >= vt->nlevels || !t->data[level]) return;
+    // Submitted commands still reference the previous image until swap.
+    // Version only on a write after a programmable draw. The front end has
+    // already applied the edit to its CPU shadow, including partial updates.
+    if (vt->sampled && vt->sampled_frame == pgl_stats.frames) {
+        struct v3d_bo fresh;
+        if (v3d_bo_create(&fresh, vt->bo.size)) { pglm_error(GL_OUT_OF_MEMORY); return; }
+        uint32_t state_off = vt->state_va - vt->bo.offset;
+        bo_retire(&vt->bo);
+        vt->bo = fresh;
+        vt->state_va = fresh.offset + state_off;
+        vt->state_cpu = (uint8_t *)fresh.map + state_off;
+        vt->state_levels = -1;
+        vt->sampled = 0;
+        for (int l = 0; l < vt->nlevels && l < t->levels; l++) {
+            if (t->data[l]) store_level(vt, l, t->data[l], t->w[l], 0, 0, t->w[l], t->h[l]);
+        }
+        n_upd++;
+        return;
+    }
     n_upd++;
     store_level(vt, level, t->data[level], t->w[level], x, y, w, h);
     vt->state_levels = -1;                       // repack (level count may change)
@@ -386,6 +469,7 @@ void pglb_tex_update(struct pgl_tex *t, int level, int x, int y, int w, int h)
 int pglb_init(int w, int h)
 {
     W = w; H = h;
+    PW = w; PH = h; pend_w = pend_h = 0;
     TX = (w + TILE - 1) / TILE;
     TY = (h + TILE - 1) / TILE;
     pgl_clip_vk = 1;                             // front-end emits Vulkan clip space
@@ -448,6 +532,8 @@ static void bin_begin(struct v3d_cl *cl, int w, int h)
     cl_emit(cl, START_TILE_BINNING, b);
 }
 
+static uint64_t record_frame;
+
 void pglb_begin_frame(void)
 {
     if (!ok) return;
@@ -456,13 +542,26 @@ void pglb_begin_frame(void)
     cl_init(&bcl, f->bcl.map, f->bcl.offset, f->bcl.size);
     rec_p = f->rec.map;
     rec_used = 0;
+    ++record_frame;
     vb_used = 0;
     frame_draws = 0;
     frame_overflow = 0;
-    main_tgt = (struct target){ .w = W, .h = H, .sx = 1, .sy = 1 };
+    if (pend_w) { PW = pend_w; PH = pend_h; pend_w = pend_h = 0; }
+    main_tgt = (struct target){ .w = PW, .h = PH, .sx = (float)PW / (float)W, .sy = (float)PH / (float)H };
     fx_frame_begin();
 
-    bin_begin(&bcl, W, H);
+    bin_begin(&bcl, PW, PH);
+}
+
+// The same buffers, fewer pixels: the tile state and the frame buffers were
+// sized for W x H, so anything up to that fits. The game's coordinates do
+// not change (main_tgt scales every viewport).
+int pglb_render_size(int w, int h)
+{
+    if (!w && !h) { w = W; h = H; }
+    if (w < 16 || h < 16 || w > W || h > H) return -1;
+    pend_w = w; pend_h = h;
+    return 0;
 }
 
 struct pgl_vtx *pglb_alloc(int n)
@@ -507,6 +606,52 @@ static uint32_t write_unif(const struct pgl_uniform *un, uint32_t count, const s
     return va;
 }
 
+static uint32_t program_uniforms(const struct pgl_stage *stage, const struct pglm_draw *d,
+                                 const struct vpx *v)
+{
+    uint32_t va;
+    volatile uint32_t *u = (volatile uint32_t *)rec_alloc((stage->count + 1) * 4, 16, &va);
+    if (!u) return 0;
+    for (unsigned i = 0; i < stage->count; i++) {
+        const struct pgl_word *w = stage->words + i;
+        unsigned x = w->data;
+        switch (w->kind) {
+        case PGL_WORD_VIEWPORT_X_SCALE: x = f2u(v->w * 128); break;
+        case PGL_WORD_VIEWPORT_Y_SCALE: x = f2u(v->h * 128); break;
+        case PGL_WORD_VIEWPORT_Z_SCALE: x = f2u(v->f - v->n); break;
+        case PGL_WORD_VIEWPORT_Z_OFFSET: x = f2u(v->n); break;
+        case PGL_WORD_UNIFORM: x = d->values[x]; break;
+        case PGL_WORD_TMU_CONFIG_P0: x = d->textures[x >> 24] + (x & 0xffffff); break;
+        case PGL_WORD_TMU_CONFIG_P1: x = d->textures[x >> 24] + 32 + (x & 0xffffff); break;
+        }
+        u[i] = x;
+    }
+    u[stage->count] = 0;
+    return va;
+}
+
+static void program_record(struct V3D42_GL_SHADER_STATE_RECORD *r, const struct pgl_program_binary *b)
+{
+    r->base_instance_id_read_by_vertex_shader = b->vs.biid;
+    r->base_instance_id_read_by_coordinate_shader = b->cs.biid;
+    r->vertex_id_read_by_vertex_shader = b->vs.vid;
+    r->instance_id_read_by_vertex_shader = b->vs.iid;
+    r->vertex_id_read_by_coordinate_shader = b->cs.vid;
+    r->instance_id_read_by_coordinate_shader = b->cs.iid;
+    r->vertex_shader_input_vpm_segment_size = b->vs.input;
+    r->vertex_shader_output_vpm_segment_size = b->vs.output;
+    r->coordinate_shader_input_vpm_segment_size = b->cs.input;
+    r->coordinate_shader_output_vpm_segment_size = b->cs.output;
+    r->vertex_shader_4_way_threadable = b->vs.threads4;
+    r->coordinate_shader_4_way_threadable = b->cs.threads4;
+    r->fragment_shader_4_way_threadable = b->fs.threads4;
+    r->vertex_shader_start_in_final_thread_section = b->vs.single;
+    r->coordinate_shader_start_in_final_thread_section = b->cs.single;
+    r->fragment_shader_start_in_final_thread_section = b->fs.single;
+    r->number_of_varyings_in_fragment_shader = b->varyings;
+    r->fragment_shader_uses_real_pixel_centre_w_in_addition_to_centroid_w2 = b->center_w;
+}
+
 static const uint8_t blend_map(int gl)
 {
     switch (gl) {
@@ -540,7 +685,7 @@ static void emit_draw(struct v3d_cl *cl, struct target *tg, const struct draw_re
         tg->vp.w != d->vp_w || tg->vp.h != d->vp_h ||
         tg->vp.n != d->depth_n || tg->vp.f != d->depth_f) {
         int cx = (int)v.x, cy = (int)v.y, cw = (int)v.w, ch = (int)v.h;
-        if (tg != &main_tgt) {                   // scaled: cover every pixel the viewport touches
+        if (tg != &main_tgt || PW != W || PH != H) {   // scaled: cover every pixel the viewport touches
             float x1 = v.x + v.w, y1 = v.y + v.h;
             cx = (int)(v.x < 0 ? v.x - 1 : v.x); cy = (int)(v.y < 0 ? v.y - 1 : v.y);
             cw = (int)(x1 + 0.999f) - cx; ch = (int)(y1 + 0.999f) - cy;
@@ -592,20 +737,24 @@ static void emit_draw(struct v3d_cl *cl, struct target *tg, const struct draw_re
     }
 
     // uniform streams + shader record
-    uint32_t vs_u = write_unif(sv->vs_unif, sv->vs_unif_count, &v);
-    uint32_t cs_u = write_unif(sv->cs_unif, sv->cs_unif_count, &v);
-    uint32_t fs_u = d->fs_u ? d->fs_u : write_unif(0, 0, &v);
+    const struct pglm_draw *m = d->native;
+    unsigned nattrs = m ? m->bin->nattrs : sv->num_attrs;
+    uint32_t vs_u = m ? program_uniforms(&m->bin->vs, m, &v) : write_unif(sv->vs_unif, sv->vs_unif_count, &v);
+    uint32_t cs_u = m ? program_uniforms(&m->bin->cs, m, &v) : write_unif(sv->cs_unif, sv->cs_unif_count, &v);
+    uint32_t fs_u = m ? program_uniforms(&m->bin->fs, m, &v) : (d->fs_u ? d->fs_u : write_unif(0, 0, &v));
     uint32_t rec_va;
-    uint32_t rec_len = V3D42_GL_SHADER_STATE_RECORD_length + sv->num_attrs * V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD_length;
+    uint32_t rec_len = V3D42_GL_SHADER_STATE_RECORD_length + nattrs * V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD_length;
     uint8_t *r = rec_alloc(rec_len, 64, &rec_va);
     if (!r || !vs_u || !cs_u || !fs_u) { frame_overflow = 1; return; }
     struct V3D42_GL_SHADER_STATE_RECORD rec = *sv->record;
+    if (m) program_record(&rec, m->bin);
+    const uint32_t *code = m ? m->code : code_va[d->variant];
     rec.address_of_default_attribute_values = defattr_bo.offset;
-    rec.vertex_shader_code_address = code_va[d->variant][0];
+    rec.vertex_shader_code_address = code[0];
     rec.vertex_shader_uniforms_address = vs_u;
-    rec.coordinate_shader_code_address = code_va[d->variant][1];
+    rec.coordinate_shader_code_address = code[1];
     rec.coordinate_shader_uniforms_address = cs_u;
-    rec.fragment_shader_code_address = code_va[d->variant][2];
+    rec.fragment_shader_code_address = code[2];
     rec.fragment_shader_uniforms_address = fs_u;
     if (d->fx) {                                 // the TEX stages and record with another fragment program
         const struct pgl_fx_program *fp = &pgl_fx_programs[d->fx - 1];
@@ -616,10 +765,23 @@ static void emit_draw(struct v3d_cl *cl, struct target *tg, const struct draw_re
     }
     uint8_t tmp[V3D42_GL_SHADER_STATE_RECORD_length + 4 * V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD_length];
     V3D42_GL_SHADER_STATE_RECORD_pack(0, tmp, &rec);
-    for (uint32_t i = 0; i < sv->num_attrs; i++) {
-        struct V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD a = sv->attrs[i];
-        a.address = d->vb_va + sv->attr_offset[i];
-        a.maximum_index = d->count;
+    for (uint32_t i = 0; i < nattrs; i++) {
+        struct V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD a;
+        if (m) {
+            const struct pglm_attr *attr = &m->attr[i];
+            a = (struct V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD){
+                .address = attr->address, .stride = attr->stride, .vec_size = attr->size & 3,
+                .type = attr->byte ? ATTRIBUTE_BYTE : ATTRIBUTE_FLOAT,
+                .normalized_int_type = attr->byte, .instance_divisor = attr->divisor,
+                .number_of_values_read_by_coordinate_shader = m->bin->attrs[i].cs,
+                .number_of_values_read_by_vertex_shader = m->bin->attrs[i].vs,
+                .maximum_index = attr->maximum,
+            };
+        } else {
+            a = sv->attrs[i];
+            a.address = d->vb_va + sv->attr_offset[i];
+            a.maximum_index = d->count;
+        }
         V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD_pack(0, tmp + V3D42_GL_SHADER_STATE_RECORD_length +
                                                     i * V3D42_GL_SHADER_STATE_ATTRIBUTE_RECORD_length, &a);
     }
@@ -630,7 +792,7 @@ static void emit_draw(struct v3d_cl *cl, struct target *tg, const struct draw_re
         vc.number_of_16_vertex_batches_for_binning = 4;
         vc.number_of_16_vertex_batches_for_rendering = 4;
     }
-    cl_emit(cl, GL_SHADER_STATE, g) { g.address = rec_va; g.number_of_attribute_arrays = sv->num_attrs; }
+    cl_emit(cl, GL_SHADER_STATE, g) { g.address = rec_va; g.number_of_attribute_arrays = nattrs; }
     cl_emit(cl, CFG_BITS, c) {
         // pgl culls in GL terms (front = counter-clockwise, y up). On hardware
         // the first version (clockwise_primitives = 0) culled the wrong side:
@@ -666,10 +828,30 @@ static void emit_draw(struct v3d_cl *cl, struct target *tg, const struct draw_re
     cl_emit(cl, POINT_SIZE, p) { p.point_size = 1.0f; }
     cl_emit(cl, SAMPLE_STATE, s) { s.mask = 15; s.coverage = 1.0f; }
     cl_emit(cl, COLOR_WRITE_MASKS, m) { m.mask = 0xFFF0u | (~(uint32_t)d->color_mask & 0xFu); }
-    cl_emit(cl, VERTEX_ARRAY_PRIMS, p) {
-        p.mode = V3D_PRIM_TRIANGLES;
-        p.length = d->count;
-        p.index_of_first_vertex = 0;
+    if (m && m->index_size) {
+        cl_emit(cl, INDEX_BUFFER_SETUP, b) { b.address = m->index_va; b.size = m->index_size; }
+        if (m->instances == 1) {
+            cl_emit(cl, INDEXED_PRIM_LIST, p) {
+                p.mode = m->mode; p.index_type = m->index_type;
+                p.index_offset = m->first; p.length = m->count;
+            }
+        } else {
+            cl_emit(cl, INDEXED_INSTANCED_PRIM_LIST, p) {
+                p.mode = m->mode; p.index_type = m->index_type; p.index_offset = m->first;
+                p.number_of_instances = m->instances; p.instance_length = m->count;
+            }
+        }
+    } else if (m && m->instances != 1) {
+        cl_emit(cl, VERTEX_ARRAY_INSTANCED_PRIMS, p) {
+            p.mode = m->mode; p.number_of_instances = m->instances;
+            p.index_of_first_vertex = m->first; p.instance_length = m->count;
+        }
+    } else {
+        cl_emit(cl, VERTEX_ARRAY_PRIMS, p) {
+            p.mode = m ? m->mode : V3D_PRIM_TRIANGLES;
+            p.length = d->count;
+            p.index_of_first_vertex = m ? m->first : 0;
+        }
     }
 }
 
@@ -737,9 +919,53 @@ void pglb_draw(const struct pgl_state *st, struct pgl_vtx *first, int count)
     }
     if (fx_log_on) log_draw(&d);
     if (d.layer && fx_layer_open) return;        // drawn by the layer's own job
+    if (st->unseen && fx_log_on) return;         // kept for the backdrops only (pgl_fx_unseen)
     d.layer = 0;
     emit_draw(&bcl, &main_tgt, &d);
     frame_draws++;
+}
+
+void pglm_retire(struct v3d_bo *bo) { bo_retire(bo); }
+
+void pglm_emit(struct pglm_draw *draw, struct pgl_tex *tex[2])
+{
+    if (!ok) { pglm_error(GL_INVALID_OPERATION); return; }
+    struct pgl_state st;
+    pglm_state(&st);
+    for (int i = 0; i < 2; i++) {
+        if (!tex[i]) continue;
+        struct vtex *vt = tex[i]->be;
+        pack_state(tex[i], vt);
+        vt->sampled = 1;
+        vt->sampled_frame = pgl_stats.frames;
+        // Draws, including backdrop replays, can share one immutable copy
+        // until pack_state changes it or the record arena is reset.
+        if (!vt->frozen_va || vt->frozen_frame != record_frame) {
+            uint32_t va;
+            volatile uint32_t *snapshot = (volatile uint32_t *)rec_alloc(64, 64, &va);
+            if (!snapshot) { frame_overflow = 1; pglm_error(GL_OUT_OF_MEMORY); pgl_stats.dropped++; return; }
+            for (unsigned j = 0; j < 16; j++) snapshot[j] = vt->descriptor[j];
+            vt->frozen_frame = record_frame;
+            vt->frozen_va = va;
+        }
+        draw->textures[i] = vt->frozen_va;
+    }
+    struct draw_rec d = {
+        .native = draw, .count = draw->count, .variant = PGL_V_TEX,
+        .vp_x = st.vp_x, .vp_y = st.vp_y, .vp_w = st.vp_w, .vp_h = st.vp_h,
+        .depth_n = st.depth_n, .depth_f = st.depth_f,
+        .blend_src = st.blend_src, .blend_dst = st.blend_dst, .depth_func = st.depth_func,
+        .blend = st.blend, .depth_test = st.depth_test, .depth_write = st.depth_write,
+        .cull = st.cull, .color_mask = st.color_mask, .layer = st.layer,
+    };
+    if (fx_log_on) log_draw(&d);
+    if ((d.layer && fx_layer_open) || (st.unseen && fx_log_on)) return;
+    d.layer = 0;
+    emit_draw(&bcl, &main_tgt, &d);
+    if (frame_overflow || bcl.overflow) { pglm_error(GL_OUT_OF_MEMORY); pgl_stats.dropped++; return; }
+    frame_draws++;
+    pgl_stats.draws++;
+    pgl_stats.verts += draw->count * draw->instances;
 }
 
 void pglb_clear(unsigned mask, const float rgba[4], float depth)
@@ -872,7 +1098,7 @@ static int run_job(struct v3d_cl *b, int w, int h, const struct store *so, const
 struct rt { struct vtex vt; struct pgl_tex pt; int valid; };   // an off-screen target is a 1-level texture
 static struct rt bd_rt[PGL_FX_BACKDROPS][4], ly_rt[PGL_FX_LAYERS];
 enum { PASS_BACKDROP, PASS_LAYER };
-struct pass { int kind, slot, a, b, x, y, w, h; };              // draws [a, b) of the log; frame rectangle
+struct pass { int kind, slot, a, b, x, y, w, h, incl, fine; float spread; };        // draws [a, b) of the log; frame rectangle; incl: 1 + a full layer's slot whose draws count as the frame's
 #define FX_PASSES 16
 static struct pass passes[FX_PASSES];
 static int n_pass;
@@ -880,17 +1106,23 @@ static struct draw_rec *dlog;
 static int dlog_n, dlog_cap;
 static int fx_armed;
 static struct v3d_bo aux_bo;                                    // binner list of the pass being run
-static struct { int slot, a, reuse, x, y, w, h; } lay;          // the open layer
+static struct { int slot, a, reuse, x, y, w, h, full; } lay;    // the open layer
 
 static int fx_usable(void) { return ok && !fx_fault; }
 int pglb_fx_supported(void) { return 1; }
 int pglb_fx_fault(void) { return fx_fault; }
 void pglb_fx_arm(void) { fx_armed = 1; }
 
+static void clear_draw_log(void)
+{
+    for (int i = 0; i < dlog_n; i++) if (dlog[i].native) free(dlog[i].native);
+    dlog_n = 0;
+}
+
 static void fx_frame_begin(void)
 {
     fx_log_on = fx_armed && !fx_fault;           // from the start of a frame, or not at all
-    dlog_n = 0;
+    clear_draw_log();
     n_pass = 0;
     fx_layer_open = 0;
 }
@@ -904,7 +1136,14 @@ static void log_draw(const struct draw_rec *d)
         if (!n) { fx_log_on = 0; n_pass = 0; return; }       // this frame goes without its passes
         dlog = n; dlog_cap = cap;
     }
-    dlog[dlog_n++] = *d;
+    dlog[dlog_n] = *d;
+    if (d->native) {
+        struct pglm_draw *copy = malloc(sizeof *copy);
+        if (!copy) { fx_log_on = 0; n_pass = 0; return; }
+        *copy = *d->native;
+        dlog[dlog_n].native = copy;
+    }
+    dlog_n++;
 }
 
 static void rt_free(struct rt *r)
@@ -951,40 +1190,57 @@ static struct store rt_store(const struct rt *r)
 
 static int half_up(int v) { v = (v + 1) / 2; return v < 8 ? 8 : v; }
 
-struct pgl_tex *pglb_fx_backdrop(int slot, int x, int y, int w, int h, int reuse)
+struct pgl_tex *pglb_fx_backdrop(int slot, int x, int y, int w, int h, int reuse, int fine, float spread)
 {
-    if (!fx_usable() || !fx_log_on || fx_layer_open) return 0;
+    // inside a full layer (drawn back 1:1 over the frame): its draws so far count as the frame's
+    if (!fx_usable() || !fx_log_on || (fx_layer_open && !lay.full)) return 0;
     struct rt *r = bd_rt[slot];
     int w0 = half_up(half_up(w)), h0 = half_up(half_up(h));
     int w1 = half_up(w0), h1 = half_up(h0);
     if (!rt_ensure(&r[0], w0, h0) || !rt_ensure(&r[1], w1, h1) ||
-        !rt_ensure(&r[2], half_up(w1), half_up(h1)) || !rt_ensure(&r[3], w1, h1)) return 0;
+        (!fine && !rt_ensure(&r[2], half_up(w1), half_up(h1))) || !rt_ensure(&r[3], w1, h1)) return 0;
     if (!(reuse && r[3].valid)) {
         if (n_pass == FX_PASSES) return 0;
-        passes[n_pass++] = (struct pass){ PASS_BACKDROP, slot, 0, dlog_n, x, y, w, h };
+        passes[n_pass++] = (struct pass){ PASS_BACKDROP, slot, 0, dlog_n, x, y, w, h, fx_layer_open, fine, spread };
     }
     return &r[3].pt;
 }
 
-int pglb_fx_layer_begin(int slot, int x, int y, int w, int h, int reuse)
+int pglb_fx_layer_begin(int slot, int x, int y, int w, int h, int reuse, int full)
 {
     if (!fx_usable() || !fx_log_on || fx_layer_open) return 0;
     struct rt *r = &ly_rt[slot];
-    if (!rt_ensure(r, half_up(w), half_up(h))) return 0;
-    lay.slot = slot; lay.a = dlog_n; lay.reuse = reuse && r->valid;
+    // full: the pixels the frame itself is drawn into (main_tgt scales the frame to PW x PH)
+    int tw = full ? (w * PW + W - 1) / W : half_up(w), th = full ? (h * PH + H - 1) / H : half_up(h);
+    if (tw < 8) tw = 8;
+    if (th < 8) th = 8;
+    if (!rt_ensure(r, tw, th)) return 0;
+    lay.slot = slot; lay.a = dlog_n; lay.reuse = reuse && r->valid; lay.full = full;
     lay.x = x; lay.y = y; lay.w = w; lay.h = h;
     if (!lay.reuse && n_pass == FX_PASSES) return 0;
     fx_layer_open = slot + 1;
     return 1;
 }
 
-struct pgl_tex *pglb_fx_layer_end(int slot)
+struct pgl_tex *pglb_fx_layer_end(int slot, int keep)
 {
     if (fx_layer_open != slot + 1) return 0;
     fx_layer_open = 0;
+    if (keep && ly_rt[slot].valid) lay.reuse = 1;   // PGL_FX_IF_SAME: what it holds is still right
     if (!lay.reuse)
-        passes[n_pass++] = (struct pass){ PASS_LAYER, slot, lay.a, dlog_n, lay.x, lay.y, lay.w, lay.h };
+        passes[n_pass++] = (struct pass){ PASS_LAYER, slot, lay.a, dlog_n, lay.x, lay.y, lay.w, lay.h, 0, 0, 0 };
     return &ly_rt[slot].pt;
+}
+
+// Give a layer's memory back (a frame in flight may still read it: retired, not freed).
+void pglb_fx_layer_free(int slot)
+{
+    if (fx_layer_open == slot + 1) return;
+    for (int i = 0; i < n_pass; i++) if (passes[i].kind == PASS_LAYER && passes[i].slot == slot) return;   // drawn this frame
+    struct rt *r = &ly_rt[slot];
+    if (!r->vt.bo.size) return;
+    bo_retire(&r->vt.bo);
+    memset(r, 0, sizeof *r);
 }
 
 // Run draws [a, b) of the log again into `dst`, which shows the frame
@@ -997,7 +1253,7 @@ static int replay_job(const struct pass *ps, struct rt *dst, int layer, const fl
     struct target tg = { .w = dst->vt.w0, .h = dst->vt.h0, .ox = (float)ps->x, .oy = (float)ps->y,
                          .sx = (float)dst->vt.w0 / (float)ps->w, .sy = (float)dst->vt.h0 / (float)ps->h };
     for (int i = ps->a; i < ps->b && i < dlog_n; i++)
-        if (dlog[i].layer == layer) emit_draw(&c, &tg, &dlog[i]);
+        if (dlog[i].layer == layer || (ps->incl && dlog[i].layer == ps->incl)) emit_draw(&c, &tg, &dlog[i]);
     cl_emit(&c, FLUSH, fl);
     struct store so = rt_store(dst);
     return run_job(&c, dst->vt.w0, dst->vt.h0, &so, clear, ms);
@@ -1059,9 +1315,20 @@ static int fx_run_passes(float *ms)
         b[3].valid = 0;
         r = replay_job(ps, &b[0], 0, clear_rgba, &t); *ms += t;
         // dual-filter blur: taps one source texel out going down, half a texel (x2 on the axes) going up
-        if (!r) { r = blur_job(&b[0], &b[1], PGL_FX_BLUR_DOWN, 1.0f / b[0].vt.w0, 1.0f / b[0].vt.h0, &t); *ms += t; }
-        if (!r) { r = blur_job(&b[1], &b[2], PGL_FX_BLUR_DOWN, 1.0f / b[1].vt.w0, 1.0f / b[1].vt.h0, &t); *ms += t; }
-        if (!r) { r = blur_job(&b[2], &b[3], PGL_FX_BLUR_UP, 0.5f / b[2].vt.w0, 0.5f / b[2].vt.h0, &t); *ms += t; }
+        float k = ps->spread;
+        if (ps->fine) {
+            // Half a texel is the bilinear footprint when reducing by two.
+            // Grow beyond it, then smooth at the same size to avoid a coarse upsample.
+            float a = 0.5f + k;
+            if (!r) { r = blur_job(&b[0], &b[1], PGL_FX_BLUR_DOWN, a / b[0].vt.w0, a / b[0].vt.h0, &t); *ms += t; }
+            if (!r) { r = blur_job(&b[1], &b[3], PGL_FX_BLUR_DOWN, k / b[1].vt.w0, k / b[1].vt.h0, &t); *ms += t; }
+            if (r) return r;
+            b[3].valid = 1;
+            continue;
+        }
+        if (!r) { r = blur_job(&b[0], &b[1], PGL_FX_BLUR_DOWN, k / b[0].vt.w0, k / b[0].vt.h0, &t); *ms += t; }
+        if (!r) { r = blur_job(&b[1], &b[2], PGL_FX_BLUR_DOWN, k / b[1].vt.w0, k / b[1].vt.h0, &t); *ms += t; }
+        if (!r) { r = blur_job(&b[2], &b[3], PGL_FX_BLUR_UP, 0.5f * k / b[2].vt.w0, 0.5f * k / b[2].vt.h0, &t); *ms += t; }
         if (r) return r;
         b[3].valid = 1;
     }
@@ -1073,11 +1340,14 @@ static void fx_shutdown(void)
     for (int i = 0; i < PGL_FX_BACKDROPS; i++) for (int k = 0; k < 4; k++) rt_free(&bd_rt[i][k]);
     for (int i = 0; i < PGL_FX_LAYERS; i++) rt_free(&ly_rt[i]);
     if (aux_bo.size) v3d_bo_free(&aux_bo);
+    clear_draw_log();
     free(dlog);
     dlog = 0; dlog_n = dlog_cap = 0;
     n_pass = 0;
     fx_armed = fx_log_on = fx_layer_open = fx_fault = 0;
 }
+
+float pgl_frame_ms(void) { return cpu_ms + gpu_ms; }
 
 void pglb_end_frame(void)
 {
@@ -1099,9 +1369,9 @@ void pglb_end_frame(void)
              n_upd, n_nobe,
              v3d_pool_used() >> 20, v3d_pool_size() >> 20);
     n_nobe = 0;
-    struct store so = { f->out.offset, V3D_MEMORY_FORMAT_RASTER, 1, (uint32_t)(W * 4) };
+    struct store so = { f->out.offset, V3D_MEMORY_FORMAT_RASTER, 1, (uint32_t)(PW * 4) };
     float main_ms = 0;
-    int r = run_job(&bcl, W, H, &so, clear_rgba, &main_ms);
+    int r = run_job(&bcl, PW, PH, &so, clear_rgba, &main_ms);
     gpu_ms = main_ms + aux_ms;
     fx_frame_end();
     if (r || aux) {
@@ -1113,8 +1383,9 @@ void pglb_end_frame(void)
         }
     }
     retire_flush();
-    if (pgl_present_override) pgl_present_override(f->out.map, W, H, W * 4);
-    else pgl_present_bo(&f->out, W, H, W * 4);
+    if (pgl_present_override) pgl_present_override(f->out.map, PW, PH, PW * 4);
+    else pgl_present_bo(&f->out, PW, PH, PW * 4);
+    pglb_presented = 1;
     cur = (cur + 1) % NFRAMES;
 }
 

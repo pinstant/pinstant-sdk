@@ -68,6 +68,7 @@ int pinsys_game_origin_info(const char *id,char sid[40],char url[128]){(void)id;
 void pinsys_busy(void){assert(!"automatic staging must not call a busy hook");}
 void *pinsys_read_file(uint32_t r,const char*p,size_t*n){struct pin_stat st;if(h_stat(r,p,&st))return 0;int fd=h_open(r,p,PIN_O_READ);if(fd<0)return 0;char*data=malloc(st.size+1);assert(data);int64_t got=h_read(fd,data,st.size);h_close(fd);if(got!=(int64_t)st.size){free(data);return 0;}data[st.size]=0;*n=st.size;return data;}
 int pinsys_card_mkdirs(const char *p){char copy[512];snprintf(copy,sizeof copy,"%s",p);for(char*s=copy;*s;s++)if(*s=='/'){*s=0;int r=h_mkdir(PIN_ROOT_CARD,copy);*s='/';if(r)return r;}return 0;}
+int pinsys_mkdirs(uint32_t r,const char *p){assert(r==PIN_ROOT_CARD);return pinsys_card_mkdirs(p);}
 int pinsys_card_write(const char*p,const void*b,size_t n){pinsys_card_mkdirs(p);char temporary[512];snprintf(temporary,sizeof temporary,"%s.pin-tmp",p);int fd=h_open(PIN_ROOT_CARD,temporary,PIN_O_WRITE|PIN_O_CREATE|PIN_O_TRUNC);if(fd<0)return fd;int64_t got=h_write(fd,b,n);h_sync(fd);h_close(fd);if(got!=(int64_t)n)return PIN_E_IO;char x[1024],y[1024];path(x,temporary);path(y,p);return rename(x,y)?PIN_E_IO:0;}
 int pinsys_write_file(uint32_t r,const char*p,const void*b,size_t n){assert(r==PIN_ROOT_CARD);return pinsys_card_write(p,b,n);}
 int pinsys_rmtree(uint32_t r,const char*p){(void)r;(void)p;assert(!"automatic staging must not invoke recursive blocking cleanup");return PIN_E_IO;}

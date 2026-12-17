@@ -1,0 +1,12 @@
+{
+  "id": "org.pinstant.snake",
+  "engine": "2.0",
+  "version": 3,
+  "release": "2.0.0",
+  "title": "Snake",
+  "creator": "Pinstant",
+  "category": "Arcade",
+  "description": "Steer with the D-pad, collect fruit and chase the timed gold star. A starts or pauses. B returns home. Saves your best score and supports sound effects.",
+  "art": "font",
+  "requires": ["save"]
+}

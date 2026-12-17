@@ -8,14 +8,20 @@ use std::{
     io::{self, BufReader, Write},
     path::{Path, PathBuf},
 };
+// The hero was a 1920x620 band before OS 7.2 made it the full-screen background;
+// that size is still accepted, with a note (docs/packaging.md#art). Same text as pinpkg.py.
+const HERO_LEGACY: (u32, u32) = (1920, 620);
+const HERO_LEGACY_NOTE: &str = "pinpkg: note: media.hero is 1920x620, the old hero size: still accepted, but make it 1920x1080 (16:9), as it is now the full-screen background (docs/packaging.md#art)";
+static NOTED: std::sync::Mutex<Option<HashSet<PathBuf>>> = std::sync::Mutex::new(None);
 const ART: [&str; 5] = ["icon", "hero", "logo", "card", "cover"];
-const PERMS: [&str; 6] = [
+const PERMS: [&str; 7] = [
     "storage.all",
     "apps.manage",
     "net",
     "saves.all",
     "system",
     "input.inject",
+    "multiplayer",
 ];
 fn expr(s: &str) -> Regex {
     Regex::new(s).unwrap()
@@ -23,7 +29,7 @@ fn expr(s: &str) -> Regex {
 fn size(key: &str) -> (u32, u32) {
     match key {
         "icon" => (512, 512),
-        "hero" => (1920, 620),
+        "hero" => (1920, 1080),
         "card" => (1280, 720),
         "cover" => (600, 900),
         _ => (1280, 400),
@@ -129,7 +135,13 @@ fn art_errors(path: &Path, key: &str) -> Vec<String> {
     let mut out = vec![];
     if key != "logo" {
         let want = size(key);
-        if (w, h) != want {
+        if key == "hero" && (w, h) == HERO_LEGACY {
+            let full = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            let mut noted = NOTED.lock().unwrap();
+            if noted.get_or_insert_with(HashSet::new).insert(full) {
+                eprintln!("{HERO_LEGACY_NOTE}");
+            }
+        } else if (w, h) != want {
             out.push(format!(
                 "media.{key}: is {w}x{h}, must be exactly {}x{} (PLATFORM_PLAN.md 4a)",
                 want.0, want.1
@@ -690,8 +702,11 @@ pub fn validate(m: &Value, root: Option<&Path>) -> Vec<String> {
                     PERMS.join(", ")
                 ));
             }
-            if !array(perms).is_empty() && ["game", "os"].contains(&typ) {
-                e.push("manifest: \"permissions\" are for shells and engines only in v1 (PLATFORM_PLAN.md 6b/6d)".into());
+            if !array(perms).is_empty() && typ == "os" {
+                e.push("manifest: an os package has no \"permissions\"".into());
+            }
+            if typ == "game" && array(perms).iter().any(|p| p != "multiplayer") {
+                e.push("manifest: games may only request \"multiplayer\" (docs/matchmaking.md)".into());
             }
             if typ == "engine" && array(perms).iter().any(|p| p != "net") {
                 e.push(
@@ -702,9 +717,9 @@ pub fn validate(m: &Value, root: Option<&Path>) -> Vec<String> {
             if typ == "app"
                 && array(perms)
                     .iter()
-                    .any(|p| !["net", "input.inject"].contains(&string(p)))
+                    .any(|p| !["net", "input.inject", "multiplayer"].contains(&string(p)))
             {
-                e.push("manifest: apps may only request \"net\" and \"input.inject\" (anything else is for shells)".into());
+                e.push("manifest: apps may only request \"net\", \"input.inject\" and \"multiplayer\" (anything else is for shells)".into());
             }
         }
     }

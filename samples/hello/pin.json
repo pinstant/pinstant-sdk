@@ -15,7 +15,7 @@
       "system": "PEGI",
       "value": 3
     },
-    "description": "SDK sample: 2D framebuffer, text and keyboard input.",
+    "description": "SDK sample: 2D framebuffer, text, keyboard and pad input, and the console's control hints.",
     "license": "MIT",
     "links": [],
     "media": {
@@ -33,7 +33,9 @@
     "include": [
       "src"
     ],
-    "libs": [],
+    "libs": [
+      "pinui"
+    ],
     "defines": [],
     "cflags": [
       "-Wall",

@@ -109,6 +109,7 @@ void ps_init(void)
     pinsys_init(server_url);
     sync_default_server(0);
     pinsys_set_busy_hook(busy_cb, 0);
+    psa_hook_pinsys_reads();
     psa_hook_events(on_event);
     card_refresh();
     net_refresh(1);
@@ -166,7 +167,7 @@ static void card_refresh(void)
         memset(&kc, 0, sizeof kc);
         return;
     }
-    if (kc_ok < 0 || c.generation != kc.generation || c.state != kc.state) {
+    if (kc_ok < 0 || c.generation != kc.generation || c.state != kc.state || c.apps_revision != kc.apps_revision) {
         int state_changed = kc_ok < 0 || c.state != kc.state;
         kc = c;
         kc_ok = 0;
@@ -272,6 +273,7 @@ int pin_shell_job_progress(void)
     return kc.progress < 0 ? -1 : kc.progress > 1000 ? 1000 : kc.progress;
 }
 
+static void rescan_from_poll(void);
 static void run_inbox(void)
 {
     int ready=ps_auto_manual_step();if(!ready)return;
@@ -283,7 +285,7 @@ static void run_inbox(void)
     psa_log("inbox: %d installed%s%s", r, r < 0 ? ", " : "", r < 0 ? pinsys_last_error() : "");
     inbox_count();
     card_gen++;
-    ps_apps_rescan();
+    rescan_from_poll();
 }
 
 // ------------------------------------------------------------------ installed apps
@@ -460,11 +462,12 @@ static void games_cb(const char *name, int is_dir, uint64_t size, void *ctx)
     memcpy(d->names[d->n++], name, l + 1);
 }
 
-static void load_last_played(app_t *a, int n)
+static int load_last_played(app_t *a, int n)
 {
     size_t len;
     char *js = psa_read(PSA_ROOT_CARD, STATE_FILE, &len);
-    if (!js) return;
+    if (!js) return -1;
+    int changed = 0;
     int max = (int)(len / 2) + 64;
     json_tok_t *t = malloc(sizeof *t * (size_t)max);
     int nt = t ? json_parse(js, len, t, max) : -1;
@@ -472,15 +475,45 @@ static void load_last_played(app_t *a, int n)
     if (lp >= 0 && t[lp].type == JSON_OBJ)
         for (int i = 0; i < n; i++) {
             int64_t v;
-            if (!json_get_int(js, t, nt, lp, a[i].info.id, &v)) a[i].info.last_played = v;
+            if (!json_get_int(js, t, nt, lp, a[i].info.id, &v) && a[i].info.last_played != v) {
+                a[i].info.last_played = v;
+                changed = 1;
+            }
         }
+    else changed = -1;
     free(t);
     free(js);
+    return changed;
 }
 
+// A rescan reads every installed app's manifest, its store origin and tags:
+// about 2.4 s with 80 apps on the console, which froze the dashboard right
+// after an install (the engine registry's own scan, about 0.5 s, is still
+// one step). Called from the shell's poll (never from inside a
+// frame), it keeps the shell drawing like a store job does: the busy hook
+// every 30 ms or so, with ps_in_job set so the hook's poll stays light. The
+// old list stays in place (and readable) until the new one is complete.
+static int rescan_hooked;
+static psa_app_t *pfk; static int pfnk, pfk_use;   // the prefetch's copy of the kernel's list (pf_start)
+static uint64_t rescan_tick_ms;
+static int rescan_ticks, rescan_gap_max;   // frames drawn during the last rescan, the longest gap (ms)
+static void rescan_tick(void)
+{
+    if (!rescan_hooked) return;
+    int gap = (int)(psa_now_ms() - rescan_tick_ms);
+    if (gap < 30) return;
+    if (gap > rescan_gap_max) rescan_gap_max = gap;
+    rescan_ticks++;
+    int job = ps_in_job;
+    ps_in_job = 1;
+    busy_cb(0);
+    ps_in_job = job;
+    rescan_tick_ms = psa_now_ms();
+}
 static void rescan(void)
 {
     apps_dirty = 0;
+    rescan_tick_ms = psa_now_ms();
     apps_t = psa_now_ms() | 1;
     app_t *na = 0;
     int nn = 0;
@@ -488,6 +521,9 @@ static void rescan(void)
     if (kc_ok >= 0 && (kc.state == PIN_CARD_READY || kc.state == PIN_CARD_NEWER)) {
         psa_app_t *k = 0;
         int nk = 0, kcap = 0;
+        if (pfk_use && pfk) {            // read ahead: the kernel's list from just before (a scan is 0.4 s)
+            k = pfk; nk = kcap = pfnk; pfk = 0; pfnk = 0;
+        } else
         for (;;) {
             if (nk == kcap) {
                 if (kcap > 100000000) break;
@@ -501,9 +537,15 @@ static void rescan(void)
             nk += got;
             if (nk < kcap) break;
         }
+        rescan_tick();
         struct dirlist d = { 0, 0, 0 };
         psa_list(PSA_ROOT_CARD, GAMES_DIR, games_cb, &d);
+        rescan_tick();
+        extern void (*pinsys_formats_scan_tick)(void);
+        pinsys_formats_scan_tick = rescan_tick;  // (a game at a time: 0.4 s with 320 games)
         pinsys_formats_scan();                   // engines + formats (6d) from the same card state
+        pinsys_formats_scan_tick = 0;
+        rescan_tick();
         // ids: the kernel's list first, then folders it does not know yet
         int cap = nk + d.n;
         na = cap ? calloc((size_t)cap, sizeof *na) : 0;
@@ -528,10 +570,12 @@ static void rescan(void)
             int ok = js && !parse_manifest(a, js, len);
             if (js) sig = fnv(sig, js, len);
             free(js);
+            rescan_tick();
             if (!known && !ok) continue;             // stray folder
             if (!a->info.title[0]) snprintf(a->info.title, sizeof a->info.title, "%s", id);
             if (known) {
                 a->info.playable = k[i].playable;
+                a->info.duo = k[i].duo;
                 if (k[i].version) a->info.version = k[i].version;
                 if (k[i].sdk_api) a->info.sdk_api = k[i].sdk_api;
             } else {
@@ -539,15 +583,19 @@ static void rescan(void)
                 a->info.playable = a->info.sdk_api == 1;
             }
             if (a->info.format[0]) {                 // engine-run: runs only if an engine provides the format
-                struct pinsys_format f;
-                int fi = pinsys_format_find(a->info.format);
+                struct pinsys_engine e;
                 pinsys_format_name(a->info.format, a->info.format_name, sizeof a->info.format_name);
-                if (fi >= 0 && !pinsys_format_get(fi, &f))
-                    snprintf(a->info.engine_name, sizeof a->info.engine_name, "%s", f.engines[f.default_engine].name);
-                a->info.playable = fi >= 0;
+                a->info.playable = !pinsys_game_engine(a->info.id, &e, &a->info.engine_pinned, &a->info.duo);
+                if (a->info.playable) {
+                    snprintf(a->info.engine_name, sizeof a->info.engine_name, "%s", e.name);
+                    snprintf(a->info.engine_id, sizeof a->info.engine_id, "%s", e.id);
+                } else a->info.duo = 0;
+                sig = fnv(sig, a->info.engine_id, strlen(a->info.engine_id) + 1);
+                sig = fnv(sig, &a->info.engine_pinned, sizeof a->info.engine_pinned);
             }
             sig = fnv(sig, a->info.id, strlen(a->info.id) + 1);
             sig = fnv(sig, &a->info.playable, sizeof a->info.playable);
+            sig = fnv(sig, &a->info.duo, sizeof a->info.duo);
             sig = fnv(sig, a->info.engine_name, strlen(a->info.engine_name) + 1);
             a->origin = pinsys_game_origin(a->info.id);
             sig = fnv(sig, &a->origin, sizeof a->origin);
@@ -575,10 +623,152 @@ static void rescan(void)
 
 void ps_apps_rescan(void) { rescan(); }
 
+// ---- rescan prefetch (OS 7.1, a lazy shell: pin_shell_lazy_apps)
+// The rescan's cost is mostly reading: a manifest and an origin per app,
+// plus state.json. On a kernel with worker requests (WRQ1) a job reads all
+// of them on a worker first; the rescan then runs from the poll with every
+// read answered from memory (psa_read, and libpinsys's through its hook),
+// so what is left on the main context is parsing. The old list stays in
+// place until the new one is ready. A prefetch cut short (the workers were
+// stopped for a launch or a suspend) is simply asked for again.
+struct pf_file { int root; char path[112]; char *data; size_t len; };
+static struct {
+    struct pin_shell_work w;
+    int live;                        // submitted, not yet used
+    int incomplete;                  // cut short
+    char (*ids)[65]; int nids;       // the kernel's ids (read on main before the job)
+    struct pf_file *f; int nf, cap;
+    int active;                      // the rescan is reading from it
+    uint64_t t0;
+} pf;
+static int lazy_apps;
+void pin_shell_lazy_apps(int on) { lazy_apps = on; }
+
+static void pf_add(int root, const char *path)
+{
+    if (pf.nf == pf.cap) {
+        int c = pf.cap ? pf.cap * 2 : 128;
+        void *q = realloc(pf.f, sizeof *pf.f * (size_t)c);
+        if (!q) return;
+        pf.f = q; pf.cap = c;
+    }
+    struct pf_file *e = &pf.f[pf.nf];
+    e->root = root;
+    snprintf(e->path, sizeof e->path, "%s", path);
+    e->data = psa_read(root, path, &e->len);
+    if (!e->data) e->len = 0;
+    pf.nf++;
+}
+static void pf_one(const char *id)
+{
+    char p[112];
+    snprintf(p, sizeof p, GAMES_DIR "/%s/manifest.json", id);
+    pf_add(PSA_ROOT_CARD, p);
+    if (pf.nf && !pf.f[pf.nf - 1].data) {
+        snprintf(p, sizeof p, "%s/manifest.json", id);
+        pf_add(PSA_ROOT_APPS, p);
+    }
+    snprintf(p, sizeof p, GAMES_DIR "/%s.origin.json", id);
+    pf_add(PSA_ROOT_CARD, p);
+}
+static void pf_run(void *arg)
+{
+    (void)arg;
+    if (!ps_on_worker() && ps_work_stopping()) { pf.incomplete = 1; return; }   // left over at a stop: not now
+    // (on the main context otherwise: no worker came; read here, from the poll)
+    struct dirlist d = { 0, 0, 0 };
+    psa_list(PSA_ROOT_CARD, GAMES_DIR, games_cb, &d);
+    for (int i = 0; i < pf.nids + d.n; i++) {
+        if (ps_work_stopping()) { pf.incomplete = 1; break; }
+        const char *id = i < pf.nids ? pf.ids[i] : d.names[i - pf.nids];
+        // As in rescan(), include folders absent from the kernel list,
+        // without rereading every registered manifest and origin.
+        if (i >= pf.nids) {
+            int j = 0;
+            while (j < pf.nids && strcmp(pf.ids[j], id)) ++j;
+            if (j < pf.nids) continue;
+        }
+        pf_one(id);
+    }
+    free(d.names);
+    if (!pf.incomplete) pf_add(PSA_ROOT_CARD, STATE_FILE);
+}
+static void pf_free(void)
+{
+    for (int i = 0; i < pf.nf; i++) free(pf.f[i].data);
+    free(pf.f); free(pf.ids); free(pfk); pfk = 0; pfnk = 0;
+    memset(&pf, 0, sizeof pf);
+}
+void *ps_prefetch_get(int root, const char *path, size_t *len, int *hit)
+{
+    *hit = 0;
+    if (!pf.active) return 0;
+    for (int i = 0; i < pf.nf; i++) {
+        struct pf_file *e = &pf.f[i];
+        if (e->root != root || strcmp(e->path, path)) continue;
+        *hit = 1;
+        if (!e->data) return 0;
+        char *c = malloc(e->len + 1);
+        if (!c) return 0;
+        memcpy(c, e->data, e->len + 1);
+        if (len) *len = e->len;
+        return c;
+    }
+    return 0;
+}
+static int pf_start(void)
+{
+    if (!lazy_apps || !pin_shell_work_io() || ps_in_job) return 0;
+    if (!(kc_ok >= 0 && (kc.state == PIN_CARD_READY || kc.state == PIN_CARD_NEWER))) return 0;
+    pf_free();
+    psa_app_t k[64];
+    for (int got, off = 0; (got = psa_app_scan(k, 64, off)) > 0; off += got) {
+        void *q = realloc(pf.ids, (size_t)(pf.nids + got) * 65);
+        if (!q) { pf_free(); return 0; }
+        pf.ids = q;
+        void *q2 = realloc(pfk, (size_t)(pfnk + got) * sizeof *pfk);
+        if (!q2) { pf_free(); return 0; }
+        pfk = q2;
+        for (int i = 0; i < got; i++) { memcpy(pf.ids[pf.nids++], k[i].id, 65); pfk[pfnk++] = k[i]; }
+        if (got < 64) break;
+    }
+    pf.t0 = psa_now_ms();
+    pf.live = 1;
+    pf.w.fn = pf_run; pf.w.arg = 0;
+    pin_shell_work_submit2(&pf.w, PIN_SHELL_WORK_PREFETCH | PIN_SHELL_WORK_F_IO);
+    return 1;
+}
+int pin_shell_apps_loading(void) { return pf.live || (lazy_apps && !apps_t); }
+
+static void rescan_from_poll(void)
+{
+    if (pf.live) {
+        if (!pin_shell_work_done(&pf.w)) return;
+        if (pf.incomplete) { pf_free(); apps_dirty = 1; return; }   // again at the next poll
+        uint64_t t1 = psa_now_ms();
+        int again = apps_dirty;              // a change while reading: rescan once more after this
+        pf.active = 1;
+        rescan_hooked = 1;                   // the parse (0.47 s with 320 apps on a Pi 400): drawing on meanwhile
+        rescan_ticks = rescan_gap_max = 0;
+        pfk_use = 1;
+        rescan();
+        pfk_use = 0;
+        rescan_hooked = 0;
+        pf.active = 0;
+        psa_log("apps: %d read ahead in %d ms, rescanned in %d ms (%d frames drawn meanwhile, longest gap %d ms)",
+                pf.nf, (int)(t1 - pf.t0), (int)(psa_now_ms() - t1), rescan_ticks, rescan_gap_max);
+        pf_free();
+        if (again) apps_dirty = 1;
+        return;
+    }
+    if (pf_start()) { apps_dirty = 0; return; }
+    rescan_hooked = 1; rescan(); rescan_hooked = 0;
+}
+
 static void apps_ensure(void)
 {
     ps_init();
-    if (!apps_t && !ps_in_job) rescan();        // first use: no need to wait for a poll
+    if (!apps_t && !ps_in_job && !pf.live && !pf_start()) rescan();   // first use: no need to wait for a poll (a lazy shell: read ahead)
 }
 
 uint32_t pin_shell_apps_generation(void) { apps_ensure(); return apps_gen; }
@@ -592,62 +782,7 @@ int pin_shell_app_get(int i, struct pin_app_info *o)
     return 0;
 }
 
-// ---- licence and links (pin_shell.h)
-const char *pin_shell_link_label(const char *type)
-{
-    static const char *const k[][2] = {
-        { "website", "Website" }, { "source", "Source code" }, { "license", "Licence text" }, { "licence", "Licence text" },
-        { "author", "Author" }, { "support", "Support" }, { "issues", "Report a problem" }, { "docs", "Documentation" },
-        { "community", "Community" }, { "donate", "Donate" },
-    };
-    for (unsigned i = 0; type && i < sizeof k / sizeof k[0]; i++) if (!strcmp(type, k[i][0])) return k[i][1];
-    return "Link";
-}
-
-void ps_parse_licence(const char *js, const json_tok_t *t, int n, int obj, struct pin_licence *o)
-{
-    memset(o, 0, sizeof *o);
-    json_get_str(js, t, n, obj, "license", o->license, sizeof o->license);
-    json_get_str(js, t, n, obj, "license_note", o->note, sizeof o->note);
-    json_get_str(js, t, n, obj, "copyright", o->copyright, sizeof o->copyright);
-    int64_t v;
-    if (!json_get_int(js, t, n, obj, "license_text_size", &v) && v > 0) o->text_size = v > 0x7fffffff ? 0x7fffffff : (int)v;
-    int lk = json_obj_get(js, t, n, obj, "links");
-    for (int k = 0; lk >= 0 && t[lk].type == JSON_ARR && k < t[lk].size && o->n_links < PIN_LICENCE_MAX_LINKS; k++) {
-        int e = json_arr_get(t, n, lk, k);
-        struct pin_licence_link *L = &o->links[o->n_links];
-        if (e < 0 || t[e].type != JSON_OBJ) continue;
-        memset(L, 0, sizeof *L);
-        char url[600] = "";
-        json_get_str(js, t, n, e, "type", L->type, sizeof L->type);
-        json_get_str(js, t, n, e, "label", L->label, sizeof L->label);
-        json_get_str(js, t, n, e, "url", url, sizeof url);
-        // only whole http(s) addresses: a cut-off one would make a QR code that leads somewhere else
-        if (strlen(url) >= sizeof L->url || (strncmp(url, "https://", 8) && strncmp(url, "http://", 7))) continue;
-        snprintf(L->url, sizeof L->url, "%s", url);
-        if (!L->type[0]) snprintf(L->type, sizeof L->type, "website");
-        if (!L->label[0]) snprintf(L->label, sizeof L->label, "%s", pin_shell_link_label(L->type));
-        o->n_links++;
-    }
-    int tp = json_obj_get(js, t, n, obj, "third_party");
-    for (int k = 0; tp >= 0 && t[tp].type == JSON_ARR && k < t[tp].size; k++) {
-        int e = json_arr_get(t, n, tp, k);
-        if (e < 0 || t[e].type != JSON_OBJ) continue;
-        struct pin_licence_part P;
-        memset(&P, 0, sizeof P);
-        json_get_str(js, t, n, e, "name", P.name, sizeof P.name);
-        json_get_str(js, t, n, e, "version", P.version, sizeof P.version);
-        json_get_str(js, t, n, e, "license", P.license, sizeof P.license);
-        json_get_str(js, t, n, e, "copyright", P.copyright, sizeof P.copyright);
-        char url[600] = "";
-        json_get_str(js, t, n, e, "url", url, sizeof url);
-        if (strlen(url) < sizeof P.url && (!strncmp(url, "https://", 8) || !strncmp(url, "http://", 7)))
-            snprintf(P.url, sizeof P.url, "%s", url);
-        if (!P.name[0]) continue;
-        o->parts_total++;
-        if (o->n_parts < PIN_LICENCE_MAX_PARTS) o->parts[o->n_parts++] = P;
-    }
-}
+#include "shell_licence.inc"
 
 // The files of an installed app's licenses/ folder (card first, then the built-in apps).
 struct lic_files { int n; uint64_t bytes; char name[16][64]; };
@@ -760,6 +895,99 @@ static uint32_t *local_art_read(const char *path, const char *fallback,
     return pixels;
 }
 
+// Decoding a picture takes tens of ms (a hero) on the Pi, so it runs on the
+// shell's worker (shell_work.c): the file is read here (kernel calls stay
+// on the main context), the decode goes to the worker, and the art is there
+// a frame or two later; until then the caller gets no pixels and
+// pin_shell_art_pending() says more is on its way. Keyed by owner and id,
+// not by pointer: the app list may be rebuilt meanwhile.
+#define ART_JOBS 12
+static struct art_job {
+    struct pin_shell_work w;
+    int live, sys, kind;
+    char key[112];
+    char path[160], fallback[160];       // read on the worker (OS 7.1: WRQ1), else raw comes read
+    void *raw; size_t len;
+    uint32_t *px; int wd, ht;
+    uint64_t done_ms;
+    uint64_t asked_ms;                   // last asked for: one not asked for a while is cancelled before it starts
+} art_jobs[ART_JOBS];
+static void art_job_run(void *arg)
+{
+    struct art_job *j = arg;
+    if (!j->raw && j->path[0]) {
+        j->raw = psa_read(PSA_ROOT_CARD, j->path, &j->len);
+        if (!j->raw && j->fallback[0]) j->raw = psa_read(PSA_ROOT_APPS, j->fallback, &j->len);
+        if (!j->raw) return;                                  // px stays 0: "decode" (a missing file reads as failed)
+    }
+    j->px = ps_decode_image(j->raw, j->len, &j->wd, &j->ht);
+    free(j->raw);
+    j->raw = 0;
+}
+// 1: the pixels (now in *out), 0: on its way, -1: failed (*failure).
+static int local_art_async(int sys, const char *key, int kind, const char *path, const char *fallback,
+                           uint32_t **out, int *w, int *h, const char **failure)
+{
+    struct art_job *j = 0, *free_slot = 0;
+    for (int i = 0; i < ART_JOBS; i++) {
+        if (!art_jobs[i].live) { if (!free_slot) free_slot = &art_jobs[i]; continue; }
+        if (art_jobs[i].sys == sys && art_jobs[i].kind == kind && !strcmp(art_jobs[i].key, key)) j = &art_jobs[i];
+    }
+    if (!j) {
+        if (!free_slot) {                                    // all busy: ask again next frame (a decode here
+            if (pin_shell_work_io()) return 0;               // is 20-100 ms in the frame: the post-install 180 ms frames)
+            *out = local_art_read(path, fallback, w, h, failure);
+            return *out ? 1 : -1;
+        }
+        size_t len = 0;
+        void *raw = 0;
+        int io = pin_shell_work_io();                         // the worker reads the file too
+        if (!io) {
+            raw = psa_read(PSA_ROOT_CARD, path, &len);
+            if (!raw && fallback) raw = psa_read(PSA_ROOT_APPS, fallback, &len);
+            if (!raw) { *failure = "read"; return -1; }
+        }
+        j = free_slot;
+        memset(j, 0, sizeof *j);
+        j->live = 1; j->sys = sys; j->kind = kind;
+        snprintf(j->key, sizeof j->key, "%s", key);
+        if (io) { snprintf(j->path, sizeof j->path, "%s", path); snprintf(j->fallback, sizeof j->fallback, "%s", fallback ? fallback : ""); }
+        j->raw = raw; j->len = len;
+        j->w.fn = art_job_run; j->w.arg = j;
+        pin_shell_work_submit2(&j->w, PIN_SHELL_WORK_VISIBLE | (io ? PIN_SHELL_WORK_F_IO : 0));
+    }
+    j->asked_ms = psa_now_ms();
+    if (!pin_shell_work_done(&j->w)) return 0;
+    if (j->w.cancel && !j->px) {                              // cancelled (scrolled away) but wanted again: back in the queue
+        pin_shell_work_submit2(&j->w, j->w.prio);
+        return 0;
+    }
+    j->live = 0;
+    if (!j->px) { *failure = "decode"; return -1; }
+    *out = j->px; *w = j->wd; *h = j->ht;
+    return 1;
+}
+int pin_shell_art_pending(void)
+{
+    int n = 0;
+    for (int i = 0; i < ART_JOBS; i++) n += art_jobs[i].live;
+    return n;
+}
+// Art decoded for a caller that stopped asking: dropped after 10 s.
+static void art_jobs_gc(void)
+{
+    uint64_t now = psa_now_ms();
+    for (int i = 0; i < ART_JOBS; i++) {
+        struct art_job *j = &art_jobs[i];
+        if (j->live && !pin_shell_work_done(&j->w) && !j->w.cancel && now - j->asked_ms >= 400)
+            pin_shell_work_cancel(&j->w);    // scrolled away: drop it if it has not started (one running finishes)
+        if (j->live && pin_shell_work_done(&j->w) && j->w.cancel && !j->px) { free(j->raw); j->raw = 0; free(j->px); j->px = 0; j->live = 0; continue; }
+        if (!j->live || !pin_shell_work_done(&j->w)) continue;
+        if (!j->done_ms) { j->done_ms = now; continue; }
+        if (now - j->done_ms >= 10000) { free(j->px); j->px = 0; j->live = 0; }
+    }
+}
+
 static int local_art_due(uint32_t gen, uint64_t retry_at)
 {
     return gen != art_retry_epoch || psa_now_ms() >= retry_at;
@@ -780,8 +1008,12 @@ uint64_t pin_shell_app_art_revision(int i, int kind)
     apps_ensure();
     return i>=0 && i<n_apps && kind>=0 && kind<PIN_ART_KINDS ? app_art_revision(&apps[i],kind) : 0;
 }
+static int last_art_waiting;
+int pin_shell_art_waiting(void) { return last_art_waiting; }
+
 struct pin_image pin_shell_app_art(int i, int kind)
 {
+    last_art_waiting = 0;
     struct pin_image g = { 0, 0, 0 };
     ps_init();
     if (i < 0 || i >= n_apps || kind < 0 || kind >= PIN_ART_KINDS) return g;
@@ -792,9 +1024,10 @@ struct pin_image pin_shell_app_art(int i, int kind)
         const char *failure = 0;
         snprintf(path, sizeof path, GAMES_DIR "/%s/%s", a->info.id, a->media[kind]);
         snprintf(fallback, sizeof fallback, "%s/%s", a->info.id, a->media[kind]);
-        a->art[kind] = local_art_read(path, fallback, &a->art_w[kind], &a->art_h[kind], &failure);
-        if (!a->art[kind]) local_art_failed(&a->art_retry_gen[kind], &a->art_retry_at[kind],
-                                           "app", a->info.id, kind, path, failure);
+        int r = local_art_async(0, a->info.id, kind, path, fallback, &a->art[kind], &a->art_w[kind], &a->art_h[kind], &failure);
+        last_art_waiting = r == 0;
+        if (r < 0) local_art_failed(&a->art_retry_gen[kind], &a->art_retry_at[kind],
+                                    "app", a->info.id, kind, path, failure);
     }
     if (a->art[kind]) { a->art_used[kind]=++art_clock; trim_app_art(i,kind); g.pixels = a->art[kind]; g.w = a->art_w[kind]; g.h = a->art_h[kind]; }
     return g;
@@ -859,7 +1092,10 @@ static void record_last_played(const char *id)
     free(js);
 }
 
-int pin_shell_launch(const char *id)
+static int shell_launch(const char *id, int mode);
+int pin_shell_launch(const char *id) { return shell_launch(id, 0); }
+int pin_shell_launch_duo(const char *id, int alternate) { return shell_launch(id, alternate ? 2 : 1); }
+static int shell_launch(const char *id, int mode)
 {
     ps_init();
     launch_err[0] = 0;
@@ -868,10 +1104,24 @@ int pin_shell_launch(const char *id)
     pin_shell_auto_games_pause();
     ps_bridge_close_all();                   // a game gets the memory back
     record_last_played(id);
-    int r = psa_app_launch(id);              // a modal app returns after it closes
+    int r = psa_app_launch(id, mode);              // a modal app returns after it closes
     pin_shell_auto_games_resume();
-    if (r == 0) { apps_dirty = 1; return 0; }
-    if (r > 0) r = PSA_E_INVAL;
+    // 0: a modal app closed (or an old kernel came back). 1: a shell that
+    // stays loaded (PIN_LAUNCH_F_STAY) gets the call back when the game is
+    // done; passed on so the shell can start its way back.
+    if (r >= 0) {
+        // A staying shell normally only needs updated timestamps. Card
+        // swaps, installs and external edits still take the full path.
+        card_refresh();
+        if (r != 1 || !kc.apps_revision || !apps || apps_dirty || pf.live) {
+            apps_dirty = 1;
+        } else {
+            int changed = load_last_played(apps, n_apps);
+            if (changed < 0) apps_dirty = 1;
+            else if (changed) { apps_sig = 0; apps_gen++; }
+        }
+        return r;
+    }
     switch (r) {
     case PSA_E_NOENT: snprintf(launch_err, sizeof launch_err, "Not found by the system (installed after the card was mounted? Re-insert the card)"); break;
     case PSA_E_NOSYS: snprintf(launch_err, sizeof launch_err, "This console cannot run it (needs a newer system)"); break;
@@ -907,9 +1157,9 @@ int pin_shell_resume(void)
 {
     ps_init();
     pin_shell_auto_games_pause();
-    int r = psa_app_resume();                // does not return on success
+    int r = psa_app_resume();                // does not return on success (a staying shell: 1 when the game is done)
     pin_shell_auto_games_resume();
-    return r < 0 ? r : 0;
+    return r;
 }
 
 int pin_shell_quit_suspended(void)
@@ -963,25 +1213,47 @@ void ps_busy_tick(void)
 
 void ps_cloud_poll(void);                 // shell_cloud.c
 
+// A poll over 40 ms logs what took the time ("pinshell: slow poll").
+static uint64_t sp_t, sp_ms[12];
+static void sp_mark(int k) { uint64_t t = psa_now_ms(); sp_ms[k] += t - sp_t; sp_t = t; }
+static void sp_report(uint64_t t0)
+{
+    static const char *const nm[12] = { "card", "net", "apps", "inbox", "pinsys", "run-inbox", "bridges", "store", "send", "web", "cloud", "auto+work" };
+    uint64_t tot = psa_now_ms() - t0;
+    if (tot >= 40) {
+        char b[200]; int o = 0;
+        for (int k = 0; k < 12 && o < (int)sizeof b - 24; k++) if (sp_ms[k] >= 3) o += snprintf(b + o, sizeof b - (size_t)o, " %s %d", nm[k], (int)sp_ms[k]);
+        psa_log("slow poll %d ms:%s", (int)tot, b);
+    }
+    memset(sp_ms, 0, sizeof sp_ms);
+}
+
 void pin_shell_poll(void)
 {
     ps_sound_poll();                         // UI sounds: cheap, also during jobs
     ps_init();
     if (ps_in_job) return;                   // called from the busy hook: nothing heavy
-    card_refresh();
-    net_refresh(0);
+    uint64_t t0 = sp_t = psa_now_ms();
+    card_refresh(); sp_mark(0);
+    net_refresh(0); sp_mark(1);
     uint64_t now = psa_now_ms();
-    if (apps_dirty && (!apps_t || now - apps_t >= 1000)) rescan();
+    if (pf.live || (apps_dirty && (!apps_t || now - apps_t >= 1000))) rescan_from_poll();
+    sp_mark(2);
     if (kc_ok >= 0 && kc.state == PIN_CARD_READY && now - inbox_t >= 5000) inbox_count();
+    sp_mark(3);
     pinsys_poll();
-    sync_default_server(1);
-    if (job_inbox == 1) { run_inbox(); return; }
-    ps_bridge_sync();                        // bridge packages <-> their store entries
-    ps_store_poll();
-    ps_send_poll();                          // send to console (7c, shell_send.c)
-    ps_web_poll();                           // web store commands (7b, shell_web.c)
-    ps_cloud_poll();                         // cloud suspends (shell_cloud.c, pin_shell_cloud.h)
+    sync_default_server(1); sp_mark(4);
+    if (job_inbox == 1) { run_inbox(); sp_mark(5); sp_report(t0); return; }
+    ps_bridge_sync(); sp_mark(6);            // bridge packages <-> their store entries
+    ps_store_poll(); sp_mark(7);
+    ps_send_poll(); sp_mark(8);              // send to console (7c, shell_send.c)
+    ps_web_poll(); sp_mark(9);               // web store commands (7b, shell_web.c)
+    ps_cloud_poll(); sp_mark(10);            // cloud suspends (shell_cloud.c, pin_shell_cloud.h)
     ps_auto_poll();
+    art_jobs_gc();
+    ps_work_poll();                          // the decode worker: stopped when idle (shell_work.c)
+    sp_mark(11);
+    sp_report(t0);
 }
 
 // ------------------------------------------------------------------ engines (6d, pin_shell.h 0.4)
@@ -1016,6 +1288,25 @@ int pin_shell_format_get(int i, struct pin_format_info *o)
     return 0;
 }
 
+int pin_shell_game_set_engine(const char *id, const char *engine_id)
+{
+    ps_init();
+    if (!id || !engine_id || !ps_card_ready() || ps_in_job || job_inbox) return -1;
+    for (int i = 0; i < n_apps; i++) {
+        struct pin_app_info *a = &apps[i].info;
+        if (strcmp(a->id, id)) continue;
+        if (pinsys_game_set_engine(id, engine_id) < 0) return -1;
+        struct pinsys_engine e;
+        if (pinsys_game_engine(id, &e, &a->engine_pinned, &a->duo)) { rescan(); return -1; }
+        snprintf(a->engine_name, sizeof a->engine_name, "%s", e.name);
+        snprintf(a->engine_id, sizeof a->engine_id, "%s", e.id);
+        apps_sig = 0;
+        apps_gen++;
+        return 0;
+    }
+    return -1;
+}
+
 int pin_shell_format_set_default(const char *format, const char *engine_id)
 {
     ps_init();
@@ -1040,6 +1331,9 @@ typedef struct {
 } sys_t;
 static sys_t *syss;
 static int n_syss;
+// Alternate system artwork is decoded on demand only for providers in use.
+static int n_alt;
+static sys_t *alts;
 static uint32_t syss_apps_gen;
 
 static void systems_ensure(void)
@@ -1049,6 +1343,11 @@ static void systems_ensure(void)
     syss_apps_gen = apps_gen;
     for (int i = 0; i < n_syss; i++)
         for (int k = 0; k < PINSYS_SYS_ART; k++) free(syss[i].art[k]);
+    for (int i = 0; i < n_alt; i++)
+        for (int k = 0; k < PINSYS_SYS_ART; k++) free(alts[i].art[k]);
+    free(alts);
+    alts = 0;
+    n_alt = 0;
     free(syss);
     syss = 0;
     n_syss = 0;
@@ -1078,22 +1377,54 @@ int pin_shell_system_get(int i, struct pin_system_info *o)
     return 0;
 }
 
-struct pin_image pin_shell_system_art(int i, int kind)
+static struct pin_image system_image(sys_t *y, const char *provider, int kind)
 {
     struct pin_image g = { 0, 0, 0 };
-    systems_ensure();
-    if (i < 0 || i >= n_syss || kind < 0 || kind >= PINSYS_SYS_ART) return g;
-    sys_t *y = &syss[i];
+    if (kind < 0 || kind >= PINSYS_SYS_ART) return g;
     if (!y->art[kind] && y->f.system.media[kind][0] &&
         local_art_due(y->art_retry_gen[kind], y->art_retry_at[kind])) {
         const char *failure = 0;
-        y->art[kind] = local_art_read(y->f.system.media[kind], 0,
-                                     &y->art_w[kind], &y->art_h[kind], &failure);
-        if (!y->art[kind]) local_art_failed(&y->art_retry_gen[kind], &y->art_retry_at[kind],
+        char key[112];
+        snprintf(key, sizeof key, "%x:%s:%s", apps_gen, provider, y->f.format);
+        int r = local_art_async(1, key, kind, y->f.system.media[kind], 0,
+                                &y->art[kind], &y->art_w[kind], &y->art_h[kind], &failure);
+        last_art_waiting = r == 0;
+        if (r < 0) local_art_failed(&y->art_retry_gen[kind], &y->art_retry_at[kind],
                                            "system", y->f.format, kind, y->f.system.media[kind], failure);
     }
     if (y->art[kind]) { g.pixels = y->art[kind]; g.w = y->art_w[kind]; g.h = y->art_h[kind]; }
     return g;
+}
+
+struct pin_image pin_shell_system_art(int i, int kind)
+{
+    last_art_waiting = 0;
+    systems_ensure();
+    if (i < 0 || i >= n_syss) return (struct pin_image){ 0, 0, 0 };
+    struct pinsys_format *f = &syss[i].f;
+    return system_image(&syss[i], f->engines[f->default_engine].id, kind);
+}
+
+struct pin_image pin_shell_provider_art(const char *format, const char *engine, int kind)
+{
+    last_art_waiting = 0;
+    struct pin_image none = { 0, 0, 0 };
+    if (!format || !engine) return none;
+    systems_ensure();
+    for (int i = 0; i < n_alt; i++)
+        if (!strcmp(alts[i].f.format, format) && !strcmp(alts[i].f.engines[0].id, engine))
+            return system_image(&alts[i], engine, kind);
+    struct pinsys_system sys;
+    if (pinsys_engine_system(format, engine, &sys)) return none;
+    sys_t *p = realloc(alts, (size_t)(n_alt + 1) * sizeof *alts);
+    if (!p) return none;
+    alts = p;
+    sys_t *y = &alts[n_alt++];
+    memset(y, 0, sizeof *y);
+    snprintf(y->f.format, sizeof y->f.format, "%s", format);
+    snprintf(y->f.engines[0].id, sizeof y->f.engines[0].id, "%s", engine);
+    y->f.system = sys;
+    return system_image(y, engine, kind);
 }
 
 int pin_shell_app_tags(int i, char (*tags)[33], int max)

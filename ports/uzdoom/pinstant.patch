@@ -1,0 +1,929 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1bfe89a..81ff55d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -108,6 +108,8 @@ find_package(Python3 3.6 REQUIRED)
+ list( APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/cmake )
+ include( FindPackageHandleStandardArgs )
+ include( CheckSourceCompiles )
++include(CMakePushCheckState)
++include(CheckCXXSourceCompiles)
+ 
+ # Support cross compiling
+ option( FORCE_CROSSCOMPILE "Turn on cross compiling." NO )
+@@ -334,7 +336,7 @@ include( TargetArch )
+ 
+ target_architecture(TARGET_ARCHITECTURE)
+ 
+-if( ${TARGET_ARCHITECTURE} MATCHES "x86_64" )
++if(FALSE)
+ 	set( HAVE_VM_JIT ON )
+ 	if( NOT MSVC )
+ 		add_compile_options(-msse3)
+@@ -580,8 +582,9 @@ else()
+ endif()
+ 
+ # ZMUSIC
+-add_subdirectory( libraries/ZMusic )
+-set( ZMUSIC_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libraries/zmusic" )
++add_library(zmusic INTERFACE)
++target_include_directories(zmusic INTERFACE ${CMAKE_SOURCE_DIR}/libraries/ZMusic/include)
++set( ZMUSIC_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/libraries/ZMusic" )
+ set( ZMUSIC_INCLUDE_DIR ${ZMUSIC_ROOT_PATH}/include )
+ set( ZMUSIC_LIBRARIES zmusic )
+ 
+diff --git a/libraries/ZWidget/src/window/sdl2/sdl2_display_backend.cpp b/libraries/ZWidget/src/window/sdl2/sdl2_display_backend.cpp
+index 4b57300..e821ca9 100644
+--- a/libraries/ZWidget/src/window/sdl2/sdl2_display_backend.cpp
++++ b/libraries/ZWidget/src/window/sdl2/sdl2_display_backend.cpp
+@@ -1,3 +1,5 @@
++#include <cmath>
++#include <cstring>
+ #include "sdl2_display_backend.h"
+ #include "sdl2_display_window.h"
+ #include "window/window.h"
+diff --git a/libraries/ZWidget/src/window/sdl2/sdl2_display_window.cpp b/libraries/ZWidget/src/window/sdl2/sdl2_display_window.cpp
+index d2aa22e..a68b10d 100644
+--- a/libraries/ZWidget/src/window/sdl2/sdl2_display_window.cpp
++++ b/libraries/ZWidget/src/window/sdl2/sdl2_display_window.cpp
+@@ -1,3 +1,5 @@
++#include <cmath>
++#include <cstring>
+ #include "sdl2_display_window.h"
+ #include <SDL2/SDL_events.h>
+ #include <SDL2/SDL_video.h>
+diff --git a/libraries/abseil/absl/container/internal/raw_hash_set.cc b/libraries/abseil/absl/container/internal/raw_hash_set.cc
+index 9955029..d515a3f 100644
+--- a/libraries/abseil/absl/container/internal/raw_hash_set.cc
++++ b/libraries/abseil/absl/container/internal/raw_hash_set.cc
+@@ -75,7 +75,7 @@ void ValidateMaxSize(size_t size, size_t slot_size) {
+ // Returns "random" seed.
+ inline size_t RandomSeed() {
+ #ifdef ABSL_HAVE_THREAD_LOCAL
+-  static thread_local size_t counter = 0;
++  static size_t counter = 0;
+   size_t value = ++counter;
+ #else   // ABSL_HAVE_THREAD_LOCAL
+   static std::atomic<size_t> counter(0);
+@@ -136,7 +136,7 @@ inline void* PrevSlot(void* slot, size_t slot_size) {
+ // which is caused by non-constexpr initialization.
+ uint16_t HashtableSize::NextSeed() {
+   static_assert(PerTableSeed::kBitCount == 16);
+-  thread_local uint16_t seed =
++  static uint16_t seed =
+       static_cast<uint16_t>(reinterpret_cast<uintptr_t>(&seed));
+   seed += uint16_t{0xad53};
+   return seed;
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 195ef91..2c9092a 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -339,7 +339,6 @@ if( VPX_FOUND )
+ 	include_directories( SYSTEM "${VPX_INCLUDE_DIR}" )
+ 	set( PROJECT_LIBRARIES ${PROJECT_LIBRARIES} ${VPX_LIBRARIES} )
+ else()
+-	message( SEND_ERROR "Could not find libvpx" )
+ endif()
+ 
+ include_directories( SYSTEM "${BZIP2_INCLUDE_DIR}" "${LZMA_INCLUDE_DIR}" "${ZMUSIC_INCLUDE_DIR}" "${BOOST_PFR_INCLUDE_DIR}" "${REFLECT_INCLUDE_DIR}")
+diff --git a/src/common/audio/music/i_music.cpp b/src/common/audio/music/i_music.cpp
+index ff6df0d..0601132 100644
+--- a/src/common/audio/music/i_music.cpp
++++ b/src/common/audio/music/i_music.cpp
+@@ -160,6 +160,7 @@ static void mus_sfclose(void* handle)
+ //
+ //==========================================================================
+ 
++extern "C" void uz_music_bank(const void*,size_t);
+ static void SetupGenMidi()
+ {
+ 	// The OPL renderer should not care about where this comes from.
+@@ -173,7 +174,7 @@ static void SetupGenMidi()
+ 	auto genmidi = fileSystem.ReadFile(lump);
+ 
+ 	if (genmidi.size() < 8 + 175 * 36 || memcmp(genmidi.data(), "#OPL_II#", 8)) return;
+-	ZMusic_SetGenMidi(genmidi.bytes() + 8);
++	uz_music_bank(genmidi.data(),genmidi.size());
+ }
+ 
+ static void SetupWgOpn()
+@@ -231,8 +232,7 @@ void I_InitMusic(int musicstate)
+ 	ZMusic_SetCallbacks(&callbacks);
+ #ifndef ZMUSIC_LITE
+ 	SetupGenMidi();
+-	SetupDMXGUS();
+-	SetupWgOpn();
++
+ #endif
+ }
+ 
+diff --git a/src/common/audio/music/music.cpp b/src/common/audio/music/music.cpp
+index 8902643..9affb90 100644
+--- a/src/common/audio/music/music.cpp
++++ b/src/common/audio/music/music.cpp
+@@ -308,8 +308,12 @@ static bool S_StartMusicPlaying(ZMusic_MusicStream song, bool loop, float rel_vo
+ // Stop music, during game PAUSE.
+ //==========================================================================
+ 
++extern "C" int uz_music_play(void *,size_t,int,float);
++extern "C" void uz_music_stop();
++extern "C" void uz_music_pause(int);
+ void S_PauseMusic ()
+ {
++    uz_music_pause(1);
+ 	if (mus_playing.handle && !MusicPaused)
+ 	{
+ 		ZMusic_Pause(mus_playing.handle);
+@@ -327,6 +331,7 @@ void S_PauseMusic ()
+ 
+ void S_ResumeMusic ()
+ {
++    uz_music_pause(0);
+ 	if (mus_playing.handle && MusicPaused)
+ 	{
+ 		ZMusic_Resume(mus_playing.handle);
+@@ -753,67 +758,13 @@ bool S_ChangeMusic(const char* musicname, int order, bool looping, bool force)
+ 		return true;
+ 	}
+ 
+-	// load & register it
+-	if (handle != nullptr)
+-	{
+-		mus_playing.handle = handle;
+-	}
+-	else
+-	{
+-		int lumpnum = mus_cb.FindMusic(musicname);
+-		MidiDeviceSetting* devp = MidiDevices.CheckKey(lumpnum);
+-		int* mplay = ModPlayers.CheckKey(lumpnum);
+-
+-		auto volp = MusicVolumes.CheckKey(lumpnum);
+-		if (volp)
+-		{
+-			mus_playing.musicVolume = *volp;
+-
+-		}
+-		else
+-		{
+-			CheckReplayGain(musicname, devp ? (EMidiDevice)devp->device : MDEV_DEFAULT, devp ? devp->args.GetChars() : "");
+-		}
+-		auto mreader = GetMusicReader(reader);	// this passes the file reader to the newly created wrapper.
+-		int mod_player = mplay? *mplay : *mod_preferred_player;
+-		int scratch;
+-
+-		// This config var is only effective when opening a music stream so there's no need for active synchronization. Setting it here is sufficient.
+-		// Ideally this should have been a parameter to ZMusic_OpenSong, but that would have necessitated an API break.
+-		ChangeMusicSettingInt(zmusic_mod_preferredplayer, mus_playing.handle, mod_player, &scratch);
+-		mus_playing.handle = ZMusic_OpenSong(mreader, devp ? (EMidiDevice)devp->device : MDEV_DEFAULT, devp ? devp->args.GetChars() : "");
+-		if (mus_playing.handle == nullptr)
+-		{
+-			Printf("Unable to load %s: %s\n", mus_playing.name.GetChars(), ZMusic_GetLastError());
+-		}
+-	}
+-
+ 	mus_playing.loop = looping;
+-	mus_playing.name = musicname;
+-	mus_playing.baseorder = 0;
+-	mus_playing.LastSong = "";
+-
+-	if (mus_playing.handle != 0)
+-	{ // play it
+-		if (!S_StartMusicPlaying(mus_playing.handle, looping, 1.f, order))
+-		{
+-			Printf("Unable to start %s: %s\n", mus_playing.name.GetChars(), ZMusic_GetLastError());
+-			return false;
+-		}
+-
+-		S_CreateStream();
+-		mus_playing.baseorder = order;
+-		return true;
+-	}
+-	return false;
++    mus_playing.name = musicname;
++    mus_playing.baseorder = order;
++    mus_playing.LastSong = musicname;
++    return uz_music_play((void*)m.data(),m.size(),looping,snd_musicvolume)!=0;
+ }
+ 
+-//==========================================================================
+-//
+-// S_RestartMusic
+-//
+-//==========================================================================
+-
+ void S_RestartMusic ()
+ {
+ 	if (snd_musicvolume <= 0) return;
+@@ -879,6 +830,7 @@ int S_GetMusic (const char **name)
+ 
+ void S_StopMusic (bool force)
+ {
++    uz_music_stop();
+ 	try
+ 	{
+ 		// [RH] Don't stop if a playlist is active.
+diff --git a/src/common/audio/sound/i_sound.cpp b/src/common/audio/sound/i_sound.cpp
+index d6933a4..790f591 100644
+--- a/src/common/audio/sound/i_sound.cpp
++++ b/src/common/audio/sound/i_sound.cpp
+@@ -241,6 +241,7 @@ public:
+ 	}
+ };
+ 
++#include "pinsound.h"
+ void I_InitSound ()
+ {
+ 	FModule_SetProgDir(progdir.GetChars());
+@@ -255,26 +256,7 @@ void I_InitSound ()
+ 		return;
+ 	}
+ 
+-	// Keep it simple: let everything except "null" init the sound.
+-	if (stricmp(snd_backend, "null") == 0)
+-	{
+-		GSnd = new NullSoundRenderer;
+-	}
+-	else
+-	{
+-		#ifndef NO_OPENAL
+-			if (IsOpenALPresent())
+-			{
+-				GSnd = new OpenALSoundRenderer;
+-			}
+-		#endif
+-	}
+-	if (!GSnd || !GSnd->IsValid ())
+-	{
+-		I_CloseSound();
+-		GSnd = new NullSoundRenderer;
+-		Printf (TEXTCOLOR_RED"Sound init failed. Using nosound.\n");
+-	}
++	GSnd = new PinSound;
+ 	snd_sfxvolume->Callback ();
+ }
+ 
+diff --git a/src/common/filesystem/source/files.cpp b/src/common/filesystem/source/files.cpp
+index df06fe5..bfd84e7 100644
+--- a/src/common/filesystem/source/files.cpp
++++ b/src/common/filesystem/source/files.cpp
+@@ -359,6 +359,27 @@ char* BufferingReader::Gets(char* strbuf, ptrdiff_t len)
+ 
+ bool FileReader::OpenFile(const char *filename, FileReader::Size start, FileReader::Size length, bool buffered)
+ {
++	// Read the three immutable archives once, sharing data but never a seek cursor.
++	static struct Source { std::string path; unsigned char *data; long size; } sources[] = {
++        {"/uz/uzdoom.pk3",nullptr,0},{"/uz/game_support.pk3",nullptr,0},{"",nullptr,0}
++    };
++    if (filename && !strncmp(filename,"/game/",6) && sources[2].path.empty()) sources[2].path=filename;
++    for(auto &src : sources) if(filename && src.path==filename) {
++		if(!src.data) {
++			auto f=myfopen(filename,"rb");
++			if(!f)return false;
++			fseek(f,0,SEEK_END);src.size=ftell(f);fseek(f,0,SEEK_SET);
++			if(src.size<=0){fclose(f);return false;}
++			auto bytes=new unsigned char[src.size];
++			long n=0;
++			while(n<src.size){auto count=fread(bytes+n,1,std::min(131072L,src.size-n),f);if(!count)break;n+=count;}
++			fclose(f);
++			if(n!=src.size){delete[] bytes;return false;}
++			src.data=bytes;
++		}
++		if(start<0||start>src.size)return false;
++		return OpenMemory(src.data+start,length<0||length>src.size-start?src.size-start:length);
++	}
+ 	auto reader = new StdFileReader;
+ 	if (!reader->Open(filename, start, length))
+ 	{
+diff --git a/src/common/filesystem/source/resourcefile.cpp b/src/common/filesystem/source/resourcefile.cpp
+index 5af670c..552708f 100644
+--- a/src/common/filesystem/source/resourcefile.cpp
++++ b/src/common/filesystem/source/resourcefile.cpp
+@@ -35,7 +35,7 @@
+ namespace FileSys {
+ 
+ // this is for restricting shared file readers to the main thread.
+-thread_local bool mainThread;
++bool mainThread;
+ void SetMainThread()
+ {
+ 	// only set the global flag on the first thread calling this.
+diff --git a/src/common/platform/posix/sdl/gl_sysfb.h b/src/common/platform/posix/sdl/gl_sysfb.h
+index ca0b40e..bf1b2c0 100644
+--- a/src/common/platform/posix/sdl/gl_sysfb.h
++++ b/src/common/platform/posix/sdl/gl_sysfb.h
+@@ -26,7 +26,6 @@
+ 
+ #include <SDL2/SDL.h>
+ 
+-#include "gl_system.h"
+ #include "v_video.h"
+ 
+ class SystemBaseFrameBuffer : public DFrameBuffer
+diff --git a/src/common/platform/posix/sdl/i_gui.cpp b/src/common/platform/posix/sdl/i_gui.cpp
+index 2099b7e..0f410bb 100644
+--- a/src/common/platform/posix/sdl/i_gui.cpp
++++ b/src/common/platform/posix/sdl/i_gui.cpp
+@@ -38,6 +38,7 @@ EXTERN_CVAR(Bool, vid_cursor_invert);
+ 
+ bool I_SetCursor(FGameTexture *cursorpic)
+ {
++    return false; // no desktop cursor
+ 	static SDL_Cursor *cursor;
+ 	static SDL_Surface *cursorSurface;
+ 
+diff --git a/src/common/platform/posix/sdl/i_joystick.cpp b/src/common/platform/posix/sdl/i_joystick.cpp
+index bdc16c6..0b32ac9 100644
+--- a/src/common/platform/posix/sdl/i_joystick.cpp
++++ b/src/common/platform/posix/sdl/i_joystick.cpp
+@@ -707,7 +707,7 @@ void I_GetAxes(float axes[NUM_AXIS_CODES])
+ 
+ void I_Rumble(double high_freq, double low_freq, double left_trig, double right_trig)
+ {
+-	if (!use_joystick) return;
++	if (!use_joystick || !JoystickManager) return;
+ 
+ 	JoystickManager->Rumble(high_freq, low_freq, left_trig, right_trig);
+ }
+diff --git a/src/common/rendering/gles/gles_framebuffer.cpp b/src/common/rendering/gles/gles_framebuffer.cpp
+index 0d217b4..94f5188 100644
+--- a/src/common/rendering/gles/gles_framebuffer.cpp
++++ b/src/common/rendering/gles/gles_framebuffer.cpp
+@@ -169,6 +169,15 @@ void OpenGLFrameBuffer::Update()
+ 	Super::Update();
+ }
+ 
++// GLES guarantees RGBA8 readback. Doom's screenshot writers consume packed RGB.
++static void ReadPinstantRGB(int x,int y,int width,int height,uint8_t *out)
++{
++    TArray<uint8_t> rgba;
++    rgba.Resize(width*height*4);
++    glReadPixels(x,y,width,height,GL_RGBA,GL_UNSIGNED_BYTE,rgba.Data());
++    for (int i=0;i<width*height;i++) memcpy(out+3*i,&rgba[4*i],3);
++}
++
+ void OpenGLFrameBuffer::CopyScreenToBuffer(int width, int height, uint8_t* scr)
+ {
+ 	IntRect bounds;
+@@ -180,7 +189,7 @@ void OpenGLFrameBuffer::CopyScreenToBuffer(int width, int height, uint8_t* scr)
+ 
+ 	// strictly speaking not needed as the glReadPixels should block until the scene is rendered, but this is to safeguard against shitty drivers
+ 	glFinish();
+-	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, scr);
++	ReadPinstantRGB(0, 0, width, height, scr);
+ }
+ 
+ //===========================================================================
+@@ -378,7 +387,7 @@ TArray<uint8_t> OpenGLFrameBuffer::GetScreenshotBuffer(int &pitch, ESSType &colo
+ 	TArray<uint8_t> pixels;
+ 	pixels.Resize(viewport.width * viewport.height * 3);
+ 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-	glReadPixels(viewport.left, viewport.top, viewport.width, viewport.height, GL_RGB, GL_UNSIGNED_BYTE, &pixels[0]);
++	ReadPinstantRGB(viewport.left, viewport.top, viewport.width, viewport.height, &pixels[0]);
+ 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+ 
+ 	// Copy to screenshot buffer:
+diff --git a/src/common/rendering/gles/gles_system.cpp b/src/common/rendering/gles/gles_system.cpp
+index abe0298..04adfd0 100644
+--- a/src/common/rendering/gles/gles_system.cpp
++++ b/src/common/rendering/gles/gles_system.cpp
+@@ -36,62 +36,8 @@ PFNGLFENCESYNCPROC glFenceSync = NULL;
+ PFNGLCLIENTWAITSYNCPROC glClientWaitSync = NULL;
+ PFNGLDELETESYNCPROC glDeleteSync = NULL;
+ 
+-#if defined _WIN32
+-
+-#include <windows.h>
+-
+-static HMODULE opengl32dll;
+-static PROC(WINAPI* getprocaddress)(LPCSTR name);
+-
+-static void* LoadGLES2Proc(const char* name)
+-{
+-	HINSTANCE hGetProcIDDLL = LoadLibraryA("libGLESv2.dll");
+-
+-	int error =	GetLastError();
+-
+-	void* addr = GetProcAddress(hGetProcIDDLL, name);
+-	if (!addr)
+-	{
+-		//exit(1);
+-		return nullptr;
+-	}
+-	else
+-	{
+-		return addr;
+-	}
+-}
+-
+-#else
+-
+-#include <dlfcn.h>
+-
+-static void* LoadGLES2Proc(const char* name)
+-{
+-	static void* glesLib = NULL;
+-
+-	if (!glesLib)
+-	{
+-		int flags = RTLD_LOCAL | RTLD_NOW;
+-
+-		glesLib = dlopen("libGLESv2_CM.so", flags);
+-		if (!glesLib)
+-		{
+-			glesLib = dlopen("libGLESv2.so", flags);
+-		}
+-		if (!glesLib)
+-		{
+-			glesLib = dlopen("libGLESv2.so.2", flags);
+-		}
+-	}
+-
+-	void* ret = NULL;
+-	ret = dlsym(glesLib, name);
+-
+-	return ret;
+-}
+-
+-#endif
+-
++#include <pgl/pgl_gles.h>
++static void* LoadGLES2Proc(const char* name){return (void*)pgl_es_get_proc_address(name);}
+ #endif // USE_GLAD_LOADER
+ 
+ static TArray<FString>  m_Extensions;
+@@ -136,34 +82,6 @@ namespace OpenGLESRenderer
+ 	void InitGLES()
+ 	{
+ 
+-#if USE_GLAD_LOADER
+-
+-		if (!gladLoadGLES2Loader(&LoadGLES2Proc))
+-		{
+-			exit(-1);
+-		}
+-
+-		glMapBufferRange = (PFNGLMAPBUFFERRANGEEXTPROC)LoadGLES2Proc("glMapBufferRange");
+-		glUnmapBuffer = (PFNGLUNMAPBUFFEROESPROC)LoadGLES2Proc("glUnmapBuffer");
+-		glVertexAttribIPointer = (PFNGLVERTEXATTRIBIPOINTERPROC)LoadGLES2Proc("glVertexAttribIPointer");
+-
+-		glFenceSync = (PFNGLFENCESYNCPROC)LoadGLES2Proc("glFenceSync");
+-		glClientWaitSync = (PFNGLCLIENTWAITSYNCPROC)LoadGLES2Proc("glClientWaitSync");
+-		glDeleteSync = (PFNGLDELETESYNCPROC)LoadGLES2Proc("glDeleteSync");
+-#else
+-		static bool first = true;
+-
+-		if (first)
+-		{
+-			if (ogl_LoadFunctions() == ogl_LOAD_FAILED)
+-			{
+-				//I_FatalError("Failed to load OpenGL functions.");
+-			}
+-		}
+-		GLuint vao;
+-		glGenVertexArrays(1, &vao);
+-		glBindVertexArray(vao);
+-#endif
+ 		CollectExtensions();
+ 
+ 		Printf("GL_VENDOR: %s\n", glGetString(GL_VENDOR));
+@@ -176,7 +94,7 @@ namespace OpenGLESRenderer
+ 			Printf(PRINT_LOG, " %s\n", m_Extensions[i].GetChars());
+ 		}
+ 		const char* glVersionStr = (const char*)glGetString(GL_VERSION);
+-		double glVersion = strtod(glVersionStr, NULL);
++		double glVersion = strtod(glVersionStr + (strncmp(glVersionStr, "OpenGL ES ", 10)==0 ? 10 : 0), NULL);
+ 
+ 		Printf("GL Version parsed = %f\n", glVersion);
+ 
+diff --git a/src/common/rendering/gles/gles_system.h b/src/common/rendering/gles/gles_system.h
+index cb7e281..ec1ce71 100644
+--- a/src/common/rendering/gles/gles_system.h
++++ b/src/common/rendering/gles/gles_system.h
+@@ -42,49 +42,12 @@
+ 
+ #define USE_GLAD_LOADER 0 // Set to 1 to use the GLAD loader, otherwise use noramal GZDoom loader for PC
+ 
+-#if (USE_GLAD_LOADER)
+-	#include "glad/glad.h"
+-
+-	// Below are used extensions for GLES
+-	typedef void* (APIENTRYP PFNGLMAPBUFFERRANGEEXTPROC)(GLenum target, GLintptr offset, GLsizeiptr length, GLbitfield access);
+-	GLAPI PFNGLMAPBUFFERRANGEEXTPROC glMapBufferRange;
+-
+-	typedef GLboolean(APIENTRYP PFNGLUNMAPBUFFEROESPROC)(GLenum target);
+-	GLAPI PFNGLUNMAPBUFFEROESPROC glUnmapBuffer;
+-
+-	typedef void (APIENTRYP PFNGLVERTEXATTRIBIPOINTERPROC) (GLuint index, GLint size, GLenum type, GLsizei stride, const void* pointer);
+-	GLAPI PFNGLVERTEXATTRIBIPOINTERPROC glVertexAttribIPointer;
+-
+-	typedef GLsync(APIENTRYP PFNGLFENCESYNCPROC)(GLenum condition, GLbitfield flags);
+-	GLAPI PFNGLFENCESYNCPROC glFenceSync;
+-
+-	typedef GLenum(APIENTRYP PFNGLCLIENTWAITSYNCPROC)(GLsync sync, GLbitfield flags, GLuint64 timeout);
+-	GLAPI PFNGLCLIENTWAITSYNCPROC glClientWaitSync;
+-
+-	typedef void (APIENTRYP PFNGLDELETESYNCPROC)(GLsync sync);
+-	GLAPI PFNGLDELETESYNCPROC glDeleteSync;
+-
+-	#define GL_DEPTH24_STENCIL8               0x88F0
+-	#define GL_MAP_PERSISTENT_BIT             0x0040
+-	#define GL_MAP_READ_BIT                   0x0001
+-	#define GL_MAP_WRITE_BIT                  0x0002
+-	#define GL_MAP_UNSYNCHRONIZED_BIT         0x0020
+-	#define GL_MAP_INVALIDATE_BUFFER_BIT      0x0008
+-	#define GL_BGRA                           0x80E1
+-	#define GL_DEPTH_CLAMP                    0x864F
+-	#define GL_TEXTURE_MAX_ANISOTROPY_EXT     0x84FE
+-	#define GL_INT_2_10_10_10_REV             0x8D9F
+-	#define GL_RED                            0x1903
+-	#define GL_TEXTURE_SWIZZLE_RGBA           0x8E46
+-	#define GL_SYNC_GPU_COMMANDS_COMPLETE     0x9117
+-	#define GL_SYNC_FLUSH_COMMANDS_BIT        0x00000001
+-	#define GL_ALREADY_SIGNALED               0x911A
+-	#define GL_CONDITION_SATISFIED            0x911C
+-
+-#else
+-	#include "gl_load/gl_load.h"
+-#endif
+-
++#include <GLES3/gl3.h>
++#define GL_BGRA 0x80E1
++#define GL_MAP_PERSISTENT_BIT 0x0040
++#define GL_DEPTH_CLAMP 0x864F
++#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
++#define GL_TEXTURE_SWIZZLE_RGBA 0x8E46
+ #if defined(__APPLE__)
+ 	#include <OpenGL/OpenGL.h>
+ #endif
+diff --git a/src/common/rendering/hwrenderer/data/hw_dynlightdata.h b/src/common/rendering/hwrenderer/data/hw_dynlightdata.h
+index 16cc9d8..070e815 100644
+--- a/src/common/rendering/hwrenderer/data/hw_dynlightdata.h
++++ b/src/common/rendering/hwrenderer/data/hw_dynlightdata.h
+@@ -50,7 +50,7 @@ struct FDynLightData
+ 
+ };
+ 
+-extern thread_local FDynLightData lightdata;
++extern FDynLightData lightdata;
+ 
+ 
+ #endif
+diff --git a/src/common/rendering/r_thread.cpp b/src/common/rendering/r_thread.cpp
+index b880add..1807be2 100644
+--- a/src/common/rendering/r_thread.cpp
++++ b/src/common/rendering/r_thread.cpp
+@@ -30,7 +30,7 @@
+ #include "printf.h"
+ #include <chrono>
+ 
+-CVAR(Int, r_multithreaded, 1, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
++CVAR(Int, r_multithreaded, 0, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
+ CVAR(Int, r_debug_draw, 0, 0);
+ 
+ /////////////////////////////////////////////////////////////////////////////
+diff --git a/src/common/scripting/vm/vmexec.cpp b/src/common/scripting/vm/vmexec.cpp
+index e4f66d0..151c955 100644
+--- a/src/common/scripting/vm/vmexec.cpp
++++ b/src/common/scripting/vm/vmexec.cpp
+@@ -144,7 +144,7 @@ VMExec_Checked::Exec
+ // Note: If the VM is being used in multiple threads, this should be declared as thread_local.
+ // ZDoom doesn't need this at the moment so this is disabled.
+ 
+-thread_local VMFrameStack GlobalVMStack;
++VMFrameStack GlobalVMStack;
+ 
+ 
+ //===========================================================================
+diff --git a/src/common/scripting/vm/vmintern.h b/src/common/scripting/vm/vmintern.h
+index b2cc7c1..c3c8689 100644
+--- a/src/common/scripting/vm/vmintern.h
++++ b/src/common/scripting/vm/vmintern.h
+@@ -468,7 +468,7 @@ void VMFillParams(VMValue *params, VMFrame *callee, int numparam);
+ void VMDumpConstants(FILE *out, const VMScriptFunction *func);
+ void VMDisasm(FILE *out, const VMOP *code, int codesize, const VMScriptFunction *func, uint64_t starting_offset = 0);
+ 
+-extern thread_local VMFrameStack GlobalVMStack;
++extern VMFrameStack GlobalVMStack;
+ 
+ typedef std::pair<const class PType *, unsigned> FTypeAndOffset;
+ 
+diff --git a/src/common/textures/formats/stbtexture.cpp b/src/common/textures/formats/stbtexture.cpp
+index e8c2aa8..6976480 100644
+--- a/src/common/textures/formats/stbtexture.cpp
++++ b/src/common/textures/formats/stbtexture.cpp
+@@ -1,3 +1,4 @@
++#define STBI_NO_THREAD_LOCALS
+ /*
+ ** stbtexture.cpp
+ **
+diff --git a/src/common/thirdparty/stb/stb_image.h b/src/common/thirdparty/stb/stb_image.h
+index 5e807a0..ef5118b 100644
+--- a/src/common/thirdparty/stb/stb_image.h
++++ b/src/common/thirdparty/stb/stb_image.h
+@@ -1116,6 +1116,7 @@ STBIDEF void stbi_set_flip_vertically_on_load(int flag_true_if_should_flip)
+    stbi__vertically_flip_on_load_global = flag_true_if_should_flip;
+ }
+ 
++#define STBI_NO_THREAD_LOCALS
+ #ifndef STBI_THREAD_LOCAL
+ #define stbi__vertically_flip_on_load  stbi__vertically_flip_on_load_global
+ #else
+@@ -5004,6 +5005,7 @@ STBIDEF void stbi_convert_iphone_png_to_rgb(int flag_true_if_should_convert)
+    stbi__de_iphone_flag_global = flag_true_if_should_convert;
+ }
+ 
++#define STBI_NO_THREAD_LOCALS
+ #ifndef STBI_THREAD_LOCAL
+ #define stbi__unpremultiply_on_load  stbi__unpremultiply_on_load_global
+ #define stbi__de_iphone_flag  stbi__de_iphone_flag_global
+diff --git a/src/common/utility/m_alloc.cpp b/src/common/utility/m_alloc.cpp
+index 238ef5c..1097009 100644
+--- a/src/common/utility/m_alloc.cpp
++++ b/src/common/utility/m_alloc.cpp
+@@ -52,7 +52,7 @@ size_t _msize(void* block)
+ #endif
+ 
+ #ifndef _DEBUG
+-#if !defined(__solaris__) && !defined(__sun__) && !defined(_sun) && !defined(__OpenBSD__) && !defined(__DragonFly__)
++#if 0
+ void *M_Malloc(size_t size)
+ {
+ 	void *block = malloc(size);
+@@ -60,19 +60,19 @@ void *M_Malloc(size_t size)
+ 	if (block == nullptr)
+ 		I_FatalError("Could not malloc %zu bytes", size);
+ 
+-	GC::ReportAlloc(_msize(block));
++	GC::ReportAlloc((((size_t*)block)[-1]));
+ 	return block;
+ }
+ 
+ void *M_Realloc(void *memblock, size_t size)
+ {
+-	size_t oldsize = memblock ? _msize(memblock) : 0;
++	size_t oldsize = memblock ? (((size_t*)memblock)[-1]) : 0;
+ 	void *block = realloc(memblock, size);
+ 	if (block == nullptr)
+ 	{
+ 		I_FatalError("Could not realloc %zu bytes", size);
+ 	}
+-	GC::ReportRealloc(oldsize, _msize(block));
++	GC::ReportRealloc(oldsize, (((size_t*)block)[-1]));
+ 	return block;
+ }
+ 
+@@ -88,7 +88,7 @@ void *M_Malloc(size_t size)
+ 	*sizeStore = size;
+ 	block = sizeStore+1;
+ 
+-	GC::ReportAlloc(_msize(block));
++	GC::ReportAlloc((((size_t*)block)[-1]));
+ 	return block;
+ }
+ 
+@@ -97,7 +97,7 @@ void *M_Realloc(void *memblock, size_t size)
+ 	if (memblock == nullptr)
+ 		return M_Malloc(size);
+ 
+-	size_t oldsize = _msize(memblock);
++	size_t oldsize = (((size_t*)memblock)[-1]);
+ 	void *block = realloc(((size_t*) memblock)-1, size+sizeof(size_t));
+ 	if (block == nullptr)
+ 	{
+@@ -108,7 +108,7 @@ void *M_Realloc(void *memblock, size_t size)
+ 	*sizeStore = size;
+ 	block = sizeStore+1;
+ 
+-	GC::ReportRealloc(oldsize, _msize(block));
++	GC::ReportRealloc(oldsize, (((size_t*)block)[-1]));
+ 	return block;
+ }
+ #endif
+@@ -125,7 +125,7 @@ void* M_Calloc(size_t v1, size_t v2)
+ #include <crtdbg.h>
+ #endif
+ 
+-#if !defined(__solaris__) && !defined(__sun__) && !defined(_sun) && !defined(__OpenBSD__) && !defined(__DragonFly__)
++#if 0
+ void *M_Malloc_Dbg(size_t size, const char *file, int lineno)
+ {
+ 	void *block = _malloc_dbg(size, _NORMAL_BLOCK, file, lineno);
+@@ -133,19 +133,19 @@ void *M_Malloc_Dbg(size_t size, const char *file, int lineno)
+ 	if (block == nullptr)
+ 		I_FatalError("Could not malloc %zu bytes in %s, line %d", size, file, lineno);
+ 
+-	GC::ReportAlloc(_msize(block));
++	GC::ReportAlloc((((size_t*)block)[-1]));
+ 	return block;
+ }
+ 
+ void *M_Realloc_Dbg(void *memblock, size_t size, const char *file, int lineno)
+ {
+-	size_t oldsize = memblock ? _msize(memblock) : 0;
++	size_t oldsize = memblock ? (((size_t*)memblock)[-1]) : 0;
+ 	void *block = _realloc_dbg(memblock, size, _NORMAL_BLOCK, file, lineno);
+ 	if (block == nullptr)
+ 	{
+ 		I_FatalError("Could not realloc %zu bytes in %s, line %d", size, file, lineno);
+ 	}
+-	GC::ReportRealloc(oldsize, _msize(block));
++	GC::ReportRealloc(oldsize, (((size_t*)block)[-1]));
+ 	return block;
+ }
+ #else
+@@ -160,7 +160,7 @@ void *M_Malloc_Dbg(size_t size, const char *file, int lineno)
+ 	*sizeStore = size;
+ 	block = sizeStore+1;
+ 
+-	GC::ReportAlloc(_msize(block));
++	GC::ReportAlloc((((size_t*)block)[-1]));
+ 	return block;
+ }
+ 
+@@ -169,7 +169,7 @@ void *M_Realloc_Dbg(void *memblock, size_t size, const char *file, int lineno)
+ 	if (memblock == nullptr)
+ 		return M_Malloc_Dbg(size, file, lineno);
+ 
+-	size_t oldsize = _msize(memblock);
++	size_t oldsize = (((size_t*)memblock)[-1]);
+ 	void *block = _realloc_dbg(((size_t*) memblock)-1, size+sizeof(size_t), _NORMAL_BLOCK, file, lineno);
+ 
+ 	if (block == nullptr)
+@@ -181,7 +181,7 @@ void *M_Realloc_Dbg(void *memblock, size_t size, const char *file, int lineno)
+ 	*sizeStore = size;
+ 	block = sizeStore+1;
+ 
+-	GC::ReportRealloc(oldsize, _msize(block));
++	GC::ReportRealloc(oldsize, (((size_t*)block)[-1]));
+ 	return block;
+ }
+ #endif
+@@ -191,8 +191,8 @@ void M_Free (void *block)
+ {
+ 	if (block != nullptr)
+ 	{
+-		GC::ReportDealloc(_msize(block));
+-#if !defined(__solaris__) && !defined(__sun__) && !defined(_sun) && !defined(__OpenBSD__) && !defined(__DragonFly__)
++		GC::ReportDealloc((((size_t*)block)[-1]));
++#if 0
+ 		free(block);
+ #else
+ 		free(((size_t*) block)-1);
+diff --git a/src/d_main.cpp b/src/d_main.cpp
+index b8fa9a2..5a5dd7d 100644
+--- a/src/d_main.cpp
++++ b/src/d_main.cpp
+@@ -432,7 +432,7 @@ CUSTOM_CVAR(Float, i_timescale, 1.0f, CVAR_NOINITCALL | CVAR_VIRTUAL)
+ // PUBLIC DATA DEFINITIONS -------------------------------------------------
+ 
+ #ifndef NO_SWRENDERER
+-CUSTOM_CVAR(Int, vid_rendermode, 4, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
++CUSTOM_CVAR(Int, vid_rendermode, 1, CVAR_ARCHIVE | CVAR_GLOBALCONFIG | CVAR_NOINITCALL)
+ {
+ 	if (self < 0 || self > 4)
+ 	{
+@@ -473,7 +473,7 @@ CUSTOM_CVAR (Int, fraglimit, 0, CVAR_SERVERINFO)
+ }
+ 
+ CVAR (Float, timelimit, 0.f, CVAR_SERVERINFO);
+-CUSTOM_CVAR (Int, wipetype, 1, CVAR_ARCHIVE)
++CUSTOM_CVAR (Int, wipetype, 0, CVAR_ARCHIVE)
+ {
+ 	if (self < wipe_None || self >= wipe_NUMWIPES) self = wipe_Melt;
+ }
+@@ -4441,15 +4441,6 @@ int GameMain()
+ {
+ 	// On Windows, prefer the native win32 backend.
+ 	// On other platforms, use SDL until the other backends are more mature.
+-	auto zwidget = DisplayBackend::TryCreateWin32();
+-	if (!zwidget)
+-		zwidget = DisplayBackend::TryCreateSDL2();
+-	if (!zwidget)
+-	{
+-		fprintf(stderr, "Unable to create init zwidget\n");
+-		return -1;
+-	}
+-	DisplayBackend::Set(std::move(zwidget));
+ 
+ 	int ret = 0;
+ 	GameTicRate = TICRATE;
+diff --git a/src/maploader/maploader.cpp b/src/maploader/maploader.cpp
+index 9dc13f9..0905f65 100644
+--- a/src/maploader/maploader.cpp
++++ b/src/maploader/maploader.cpp
+@@ -3232,7 +3232,7 @@ void MapLoader::LoadLevel(MapData *map, const char *lumpname, int position)
+ 
+ 	InitRenderInfo();				// create hardware independent renderer resources for the level. This must be done BEFORE the PolyObj Spawn!!!
+ 	Level->ClearDynamic3DFloorData();	// CreateVBO must be run on the plain 3D floor data.
+-	CreateVBO(screen->mVertexData, Level->sectors);
++	if (screen->mVertexData) CreateVBO(screen->mVertexData, Level->sectors);
+ 
+ 	screen->InitLightmap(Level->LMTextureSize, Level->LMTextureCount, Level->LMTextureData);
+ 
+diff --git a/src/rendering/hwrenderer/hw_dynlightdata.cpp b/src/rendering/hwrenderer/hw_dynlightdata.cpp
+index 4667137..3f5af5a 100644
+--- a/src/rendering/hwrenderer/hw_dynlightdata.cpp
++++ b/src/rendering/hwrenderer/hw_dynlightdata.cpp
+@@ -23,7 +23,7 @@
+ #include "hwrenderer/scene/hw_drawstructs.h"
+ 
+ // If we want to share the array to avoid constant allocations it needs to be thread local unless it'd be littered with expensive synchronization.
+-thread_local FDynLightData lightdata;
++FDynLightData lightdata;
+ 
+ //==========================================================================
+ //
+diff --git a/src/rendering/hwrenderer/hw_entrypoint.cpp b/src/rendering/hwrenderer/hw_entrypoint.cpp
+index 7bddeac..ac98ae1 100644
+--- a/src/rendering/hwrenderer/hw_entrypoint.cpp
++++ b/src/rendering/hwrenderer/hw_entrypoint.cpp
+@@ -310,6 +310,7 @@ static void CheckTimer(FRenderState &state, uint64_t ShaderStartTime)
+ 
+ sector_t* RenderView(player_t* player)
+ {
++    if (screen->IsPoly()) { if (!swdrawer) swdrawer = new SWSceneDrawer; return swdrawer->RenderView(player); }
+ 	auto RenderState = screen->RenderState();
+ 	RenderState->SetVertexBuffer(screen->mVertexData);
+ 	screen->mVertexData->Reset();
+diff --git a/src/rendering/hwrenderer/scene/hw_bsp.cpp b/src/rendering/hwrenderer/scene/hw_bsp.cpp
+index b9f9543..c5923fa 100644
+--- a/src/rendering/hwrenderer/scene/hw_bsp.cpp
++++ b/src/rendering/hwrenderer/scene/hw_bsp.cpp
+@@ -1,3 +1,5 @@
++#include <bits/c++config.h>
++#undef _GLIBCXX_HAVE_TLS
+ /*
+ ** hw_bsp.cpp
+ **
+@@ -47,8 +49,8 @@ EXTERN_CVAR(Bool, r_radarclipper)
+ EXTERN_CVAR(Bool, r_dithertransparency)
+ EXTERN_CVAR(Color, gl_cullcolor)
+ 
+-thread_local bool isWorkerThread;
+-ctpl::thread_pool renderPool(1);
++bool isWorkerThread;
++ctpl::thread_pool renderPool(0);
+ bool inited = false;
+ 
+ const int MAXDITHERACTORS = 20; // Maximum number of enemies that can set dither-transparency flags
+diff --git a/src/rendering/hwrenderer/scene/hw_fakeflat.cpp b/src/rendering/hwrenderer/scene/hw_fakeflat.cpp
+index e74cbaa..f676d08 100644
+--- a/src/rendering/hwrenderer/scene/hw_fakeflat.cpp
++++ b/src/rendering/hwrenderer/scene/hw_fakeflat.cpp
+@@ -29,7 +29,7 @@
+ 
+ static sector_t **fakesectorbuffer;
+ 
+-extern thread_local bool isWorkerThread;
++extern bool isWorkerThread;
+ 
+ //==========================================================================
+ //
+diff --git a/src/rendering/hwrenderer/scene/hw_spritelight.cpp b/src/rendering/hwrenderer/scene/hw_spritelight.cpp
+index 1b494e3..49e5b44 100644
+--- a/src/rendering/hwrenderer/scene/hw_spritelight.cpp
++++ b/src/rendering/hwrenderer/scene/hw_spritelight.cpp
+@@ -210,7 +210,7 @@ void HWDrawInfo::GetDynSpriteLight(AActor *thing, particle_t *particle, float *o
+ 
+ // static so that we build up a reserve (memory allocations stop)
+ // For multithread processing each worker thread needs its own copy, though.
+-static thread_local TArray<FDynamicLight*> addedLightsArray;
++static TArray<FDynamicLight*> addedLightsArray;
+ 
+ void hw_GetDynModelLight(AActor *self, FDynLightData &modellightdata)
+ {
+diff --git a/src/rendering/swrenderer/scene/r_scene.cpp b/src/rendering/swrenderer/scene/r_scene.cpp
+index f7d5248..14baf90 100644
+--- a/src/rendering/swrenderer/scene/r_scene.cpp
++++ b/src/rendering/swrenderer/scene/r_scene.cpp
+@@ -38,7 +38,7 @@
+ EXTERN_CVAR(Int, r_clearbuffer)
+ EXTERN_CVAR(Int, r_debug_draw)
+ 
+-CVAR(Int, r_scene_multithreaded, 1, 0);
++CVAR(Int, r_scene_multithreaded, 0, 0);
+ CVAR(Bool, r_models, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG);
+ 
+ namespace swrenderer
+diff --git a/src/utility/name.cpp b/src/utility/name.cpp
+index 7b510a8..b78ad36 100644
+--- a/src/utility/name.cpp
++++ b/src/utility/name.cpp
+@@ -45,7 +45,7 @@ static constexpr size_t FindDuplicates()
+ 	};
+ 
+ 	size_t i = 0;
+-	std::vector<std::pair<uint32_t, size_t>> hashes = {
++	auto hashes = std::to_array<std::pair<uint32_t, size_t>>({
+ 		#define xx(n) { CalcCRC32(#n, tolower), i++ },
+ 		#define xy(n, s) { CalcCRC32(s, tolower), i++ },
+ 		#define xa(a, n)
+@@ -53,7 +53,7 @@ static constexpr size_t FindDuplicates()
+ 		#undef xx
+ 		#undef xy
+ 		#undef xa
+-	};
++	});
+ 
+ 	std::sort(hashes.begin(), hashes.end());
+ 

@@ -127,6 +127,11 @@ int  pinsys_store_use(int i);                       /* make i the active store *
 int  pinsys_store_active(void);
 int  pinsys_store_signed_in(int i);
 int  pinsys_store_signout(int i);                   /* keeps that store's games playable */
+/* Store i's account bearer token into out ("" when signed out); the length,
+ * or -1 if it does not fit. For system apps that call the store's API with
+ * their own HTTP client (the Social microapp's pollable requests). Never log
+ * or show it. */
+int  pinsys_store_bearer(int i, char *out, size_t cap);
 /* Origin of an installed game: store index, PINSYS_ORIGIN_GONE if that
  * store is not in the list any more, PINSYS_ORIGIN_SIDELOADED if it has no
  * store (installed from the inbox or copied; also games installed by SDK
@@ -210,11 +215,9 @@ int  pinsys_sync_all(void);                 /* every installed game */
  * An engine is an installed app with manifest "type": "engine" and
  * "provides": [{"format","name","extensions","format_api"}]; an engine-run
  * game has "requires": {"format"} and "content" instead of an ELF entry.
- * The default engine per format is kept in PINSYS_ENGINES_FILE as
- * {"defaults": {"<format>": "<engine id>"}} (the kernel reads it at launch).
- * Resolution (kernel and SDK agree): defaults[format] if that engine is
- * installed and provides the format; else the installed engine with the
- * smallest id (strcmp) that provides it; none = the game needs an engine.
+ * The kernel and SDK read PINSYS_ENGINES_FILE. They prefer games[cart_id],
+ * then defaults[format], then the provider with the smallest id (strcmp).
+ * Only compatible installed engines are considered.
  * A format's display name is the default engine's provides[].name (else
  * the format id).
  *
@@ -280,6 +283,9 @@ void pinsys_format_name(const char *format, char *out, size_t n);
  * the format); engine_id NULL or "" removes the choice (back to automatic).
  * Writes PINSYS_ENGINES_FILE atomically. 0 or < 0. */
 int  pinsys_format_set_default(const char *format, const char *engine_id);
+/* Resolved installed engine and optional flags. Empty engine id clears the cart override. */
+int  pinsys_game_engine(const char *id, struct pinsys_engine *out, int *pinned, int *duo);
+int  pinsys_game_set_engine(const char *id, const char *engine_id);
 /* requires.format of an installed app ("" for native games and engines).
  * 0 ok, PIN_E_NOENT if not installed. */
 int  pinsys_game_format(const char *id, char *format, size_t n);
@@ -294,6 +300,7 @@ int  pinsys_needed_formats(char (*out)[33], int max);
  * Systems = formats of kind SYSTEM provided by an installed engine (sorted
  * by format id); they are also in the pinsys_format_* list. */
 int  pinsys_system_count(void);
+int  pinsys_engine_system(const char *format, const char *engine, struct pinsys_system *out);
 int  pinsys_system_get(int i, struct pinsys_format *out);       /* 0 ok */
 /* Tags of an installed game: its manifest "tags" then the derived ones:
  * "emulated" (its format is a system) or "native" (no requires.format, so

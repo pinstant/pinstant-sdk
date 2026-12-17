@@ -20,10 +20,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FONTS = os.path.join(HERE, '..', '..', '..', 'games', 'fonts')
 OUT = os.path.join(HERE, '..', 'pui_font_data.c')
 ASCII = ''.join(chr(c) for c in range(32, 127))
+# Every face has a slot for each of these (sorted: pui_draw.c searches them):
+# ASCII, Latin-1 (the OS keyboard types £ ß é ü ...), Œ œ Ÿ € • …
+CODES = sorted(list(range(32, 128)) + list(range(0xA0, 0x100)) + [0x152, 0x153, 0x178, 0x20AC, 0x2022, 0x2026])
+TEXT = ''.join(chr(c) for c in CODES if c != 127)
 FACES = [
-    ('caption', 'Bold', 20, ASCII),
-    ('body', 'Bold', 26, ASCII),
-    ('title', 'ExtraBold', 36, ASCII),
+    ('caption', 'Bold', 20, TEXT),
+    ('body', 'Bold', 26, TEXT),
+    ('title', 'ExtraBold', 36, TEXT),
     ('display', 'ExtraBold', 72, ' 0123456789.,:+-=%()/*Erorinf'),
 ]
 W = 1024
@@ -58,11 +62,16 @@ def main():
                 ' * Plus Jakarta Sans (c) The Plus Jakarta Sans Project Authors, SIL OFL 1.1\n'
                 ' * (games/fonts/OFL.txt); this atlas is a derived bitmap of it. */\n')
         f.write('#include "pui_int.h"\n\n')
+        f.write('_Static_assert(PUI_NCODES == %d, "pui_int.h PUI_NCODES");\n' % len(CODES))
+        f.write('const unsigned short pui_codes[PUI_NCODES] = {\n')
+        for i in range(0, len(CODES), 16):
+            f.write('  ' + ', '.join('0x%04X' % c for c in CODES[i:i + 16]) + ',\n')
+        f.write('};\n')
         f.write('const int pui_atlas_w = %d, pui_atlas_h = %d;\n' % (W, h))
         f.write('const struct pui_face pui_faces[PUI_FONT_COUNT] = {\n')
         for name, px, asc, desc, gl in faces:
             f.write('  { %d, %d, %d, { /* %s */\n' % (px, asc, desc, name))
-            for c in range(32, 128):
+            for c in CODES:
                 g = gl.get(chr(c))
                 f.write('    { %d, %d, %d, %d, %d, %d, %d },\n' % g if g else '    { 0, 0, 0, 0, 0, 0, 0 },\n')
             f.write('  } },\n')

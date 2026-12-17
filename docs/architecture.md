@@ -12,7 +12,7 @@ program: `struct pin_abi` in
 [`include/pinstant/pin_abi.h`](../include/pinstant/pin_abi.h).
 
 Everything above that table is SDK code linked **statically into the game**:
-libc, libm, libpin (entry, input, saves, 2D), pgl (OpenGL 1.1 on the GPU),
+libc, libm, libpin (entry, input, saves, 2D), pgl (immediate and programmable GL),
 and for shells libpinsys. A new SDK release therefore never changes a game
 that is already built. Only `pin_abi.h` is a contract with the kernel.
 
@@ -21,7 +21,7 @@ that is already built. Only `pin_abi.h` is a contract with the kernel.
 | Your game | `src/` of your project | yours |
 | libpinsys (shells; its HTTP engine also under libpinhttp) | `runtime/libpinsys` | MIT |
 | libpinhttp (HTTP + verified HTTPS) | `runtime/libpinhttp`, `runtime/mbedtls` | MIT; mbedTLS Apache-2.0 OR GPL-2.0-or-later; roots MPL-2.0 |
-| pgl (GL 1.1 subset) + V3D back-end | `runtime/pgl`, `runtime/v3d` | MIT |
+| pgl (native GL subset) + V3D back-end | `runtime/pgl`, `runtime/v3d` | MIT |
 | libpin (crt0, input, saves, 2D, C++ runtime) | `runtime/libpin` | MIT |
 | libc, libm | `runtime/libc`, `runtime/libm` | MIT |
 | **kernel ABI** (`struct pin_abi`) | `include/pinstant/pin_abi.h` | MIT |
@@ -89,7 +89,7 @@ frees the game's memory and starts the shell again. There is no reboot.
 | libpin | `<pinstant/pin.h>` (pulls in input, save, gfx) | `pin_main` entry, logging, time, exit, input, saves, 2D framebuffer, C++ runtime |
 | libc | `<stdio.h>`, `<stdlib.h>`, `<string.h>`, ... | A small freestanding libc. Files go through the ABI ([files-and-saves.md](files-and-saves.md)). |
 | libm | `<math.h>` | C99 in double and float (no `long double`): trig, hyperbolic, `exp`/`exp2`/`expm1`, `log`/`log2`/`log10`/`log1p`, `pow`, `cbrt`, `hypot`, `frexp`/`ldexp`/`scalbn`/`modf`, exact `fmod`/`remainder`, rounding; `sqrt`, `floor`, ... inline too. |
-| pgl | `<GL/gl.h>`, `<pgl/pgl.h>` | OpenGL 1.1 subset on the V3D GPU ([graphics-pgl.md](graphics-pgl.md)). `"libs": ["pgl"]` |
+| pgl | `<GL/gl.h>`, `<pgl/pgl.h>` | Immediate and programmable drawing on the V3D GPU ([graphics-pgl.md](graphics-pgl.md)). `"libs": ["pgl"]` |
 | libpinsys | `<pinstant/pinsys.h>` | Marketplace, installs, deltas, sign-in, save sync (shells). `"libs": ["pinsys"]` |
 | libpinhttp | `<pinstant/pin_http.h>` | Pollable HTTP/1.1 + verified HTTPS (TLS 1.2/1.3, mbedTLS) for apps and games ([https.md](https.md)). `"libs": ["pinhttp"]` |
 | C++ subset | `include/c++/` | `<array>`, `<algorithm>`, `<utility>`, `<type_traits>`, `<new>`, `<initializer_list>`, C wrappers |
@@ -149,16 +149,18 @@ events, delivered through `event_poll` like key events:
 
 | Event | `value` | What it means | What the game should do |
 |---|---|---|---|
-| `PIN_EV_PAUSED` (34) | | The overlay opened. Input now goes to the overlay. **Your next present or vsync call blocks** until the game is resumed, suspended or quit. | Stop game time. Mute audio. Release held keys. |
-| `PIN_EV_RESUMED` (35) | microseconds spent paused or suspended | The overlay closed, or the game came back from suspend. | Resync timers (subtract the paused time). |
+| `PIN_EV_INPUT_FOCUS` (46) | 0 on open, 1 on close | The mini-dash takes or returns controls. | Clear held actions and keep presenting. |
+| `PIN_EV_PAUSED` (34) | | System pause for a blocking app. | Stop game time and release held keys. |
+| `PIN_EV_RESUMED` (35) | microseconds spent paused or suspended | A system pause or suspension ended. | Resync timers. |
 | `PIN_EV_QUIT_REQUEST` (32) | grace period in ms (e.g. 5000) | The player chose Quit. | Save, then exit within the grace period. After it the kernel force-quits. |
 | `PIN_EV_SUSPENDING` (36) | | The game is about to be frozen in RAM. | Flush saves **now**. The game may never resume (reboot, or quit from the dashboard). |
 | `PIN_EV_CARD_REMOVED` (33) | | The SD card was removed. Files are gone (`PIN_E_GONE`). | Exit. |
 | `PIN_EV_SESSION_FIRST`..`LAST` (64..79) | | Reserved for multiplayer sessions and invites (later). | Ignore. |
 
-libpin helps: `pin_input_update()` sets `pin_quit_requested()` on QUIT_REQUEST
-and CARD_REMOVED, and `pin_paused()` between PAUSED and RESUMED (it also
-clears held keys on PAUSED). See [input.md](input.md).
+Games and engines keep running under the mini-dash. With libpin,
+`pin_set_pause_on_minidash(1)` makes `pin_paused()` include time while
+the mini-dash owns input. Continue pumping events and presenting in either
+mode. See [input.md](input.md#choosing-whether-to-pause-gameplay).
 
 ### When a game stops responding (the app watcher)
 

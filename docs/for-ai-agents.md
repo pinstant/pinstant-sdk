@@ -112,8 +112,10 @@ int pin_main(int argc, char **argv)
 
 - 3D: `"libs": ["pgl"]`, `#include <GL/gl.h>` and `<pgl/pgl.h>`,
   `pgl_init(w, h)` once, `pgl_swap()` per frame, `pgl_shutdown()` at the end.
-  Immediate mode only (`glBegin`/`glEnd`), triangles/quads/polygons only (no
-  points or lines), no vertex arrays, no fog, no scissor, no GLU.
+  Use immediate mode for triangles, quads and polygons or the
+  [native program API](../tools/shaders/native/README.md) for indexed and
+  instanced triangles with GPU buffers. Use [pgl-gles](gles.md) for runtime GLSL.
+  Native pgl has no points or lines, fog, scissor or GLU.
   See [graphics-pgl.md](graphics-pgl.md#what-is-supported) before using any
   GL call.
 - Never mix `pin_fb` and pgl on the same frame.
@@ -209,8 +211,9 @@ int pin_main(int argc, char **argv)
 
 ## 9. Art
 
-- Five PNGs in `media/`: icon 512x512 opaque, hero 1920x620 opaque (no
-  text/logo, subject in the right two-thirds, readable when darkened), logo
+- Five PNGs in `media/`: icon 512x512 opaque, hero 1920x1080 (16:9)
+  opaque (the full-screen background: no text/logo, focus top right, readable
+  when darkened; old 1920x620 still passes with a note), logo
   up to 1280x400 transparent and trimmed, card 1280x720 opaque, cover 600x900
   opaque (optional). 8-bit PNG.
 - `pin art` writes placeholders for missing files (`--force` overwrites).
@@ -295,8 +298,9 @@ Details: [publishing.md](publishing.md), [marketplace-api.md](marketplace-api.md
 - Overlay tab: `pin_overlay_set(title, items, n)` with `struct
   pin_overlay_item` (BUTTON, TOGGLE, CHOICE, SLIDER, INFO, SLOTS, HEADER);
   after `pin_input_update()` drain `pin_overlay_next(&ev)` (`ev.code` = item
-  id); update with `pin_overlay_update`. Don't run emulation while
-  `pin_paused()`. Never draw into the overlay.
+  id). Update with `pin_overlay_update`. Games keep running by default.
+  Use `pin_set_pause_on_minidash(1)` to opt in to pausing. Skip emulation
+  when `pin_paused()` is true and keep presenting. Never draw into the overlay.
 - Engine-run game: `pin new <id> --kind engine-game --format <f> --content
   <file>`; manifest `requires` + `content` (main first), no code. Only
   package content you may redistribute.

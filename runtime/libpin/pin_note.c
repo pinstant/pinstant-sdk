@@ -13,7 +13,12 @@
 /* The table size the program needs: the whole table of this header, or
  * minor PIN_ABI_MIN_MINOR's (pin.json build.abi_min_minor). libpin's crt
  * asks the kernel for this size, so the two always agree. */
-#ifdef PIN_ABI_MIN_MINOR
+#if defined(PIN_ABI_MIN_ENTRIES)
+/* pin.json build.abi_min_entries: run on kernels whose table has at least
+ * this many slots (draft-ABI programs that guard newer entries with
+ * PIN_ABI_HAS, e.g. the shader engine and entry 151 audio_viz_read). */
+#define PIN_NOTE_MIN_SIZE (16 + 8 * (PIN_ABI_MIN_ENTRIES))
+#elif defined(PIN_ABI_MIN_MINOR)
 #define PIN_NOTE_MIN_SIZE PIN_ABI_SIZE_FOR(PIN_ABI_MAJOR, PIN_ABI_MIN_MINOR)
 #else
 #define PIN_NOTE_MIN_SIZE sizeof(struct pin_abi)

@@ -1,0 +1,12 @@
+{
+  "id": "pi400",
+  "name": "Raspberry Pi 400",
+  "backend": "aarch64-pie",
+  "target": "aarch64-none-elf",
+  "cpu": "cortex-a72",
+  "engine_abi": {"cpu":"aarch64","abi":"pinstant","revision":1},
+  "native_cart": {"engine":"2.0","target":"aarch64","capabilities":["save","audio"],"player":"org.pinstant.engine.native"},
+  "entry": "game.elf",
+  "label": "Pi 400",
+  "delivery": "install"
+}

@@ -1,0 +1,14 @@
+#!/bin/bash
+set -e
+{
+echo '.text'
+for s in $(grep -E '^(SDL_|ZMusic_|ChangeMusic|_Z.*(NetStartWindow|DebugServer|WidgetResources|VRAM|VRModes|FModule)|vpx_codec_)' disabled |grep -vE 'SDL_(PollEvent|GetError|GetCurrentVideoDriver)$|ZMusic_GetLastError$'); do
+echo ".global $s; .type $s,%function; $s: mov x0,0; movi v0.2s,#0; ret"
+done
+for s in fcntl socket bind recvfrom sendto inet_addr;do echo ".global $s; $s: mov x0,-1;ret"; done
+echo '.global gethostbyname; gethostbyname: mov x0,0;ret'
+echo '.global __isoc99_sscanf; __isoc99_sscanf: b sscanf'
+echo '.global _setjmp; _setjmp: b setjmp'
+echo '.global __longjmp_chk; __longjmp_chk: b longjmp'
+} >pindisabled.S
+aarch64-linux-gnu-gcc -c pindisabled.S -o pindisabled.o

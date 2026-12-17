@@ -26,6 +26,7 @@
 #include <string.h>
 #include <pinstant/pin.h>
 #include <pinstant/pinsys.h>
+#include <pinstant/pin_shell.h>
 #include <pinstant/pin_shell_cloud.h>
 #include "pinsys_int.h"
 #include "pinshell_int.h"
@@ -212,6 +213,8 @@ static void device_json(char *out, size_t cap)
 // ------------------------------------------------------------ local state
 static void local_path(char *p, size_t n, const char *id, const char *ext) { snprintf(p, n, CLOUD_DIR "/%s.%s", id, ext); }
 
+static void local_parse(char *js, size_t len, struct local *l);
+static void sx_dirty(void);
 static void local_load(const char *id, struct local *l)
 {
     memset(l, 0, sizeof *l);
@@ -220,6 +223,11 @@ static void local_load(const char *id, struct local *l)
     size_t len;
     char *js = pinsys_card_read(p, &len);
     if (!js) return;
+    local_parse(js, len, l);
+}
+// (also on a worker: sx_run) frees js
+static void local_parse(char *js, size_t len, struct local *l)
+{
     json_tok_t t[32];
     int n = json_parse(js, len, t, 32);
     int64_t v;
@@ -255,6 +263,7 @@ static void local_save(const char *id, const struct local *l)
              (long long)l->c_local, cd, (long long)l->skip_created);
     pinsys_card_mkdirs(p);
     pinsys_card_write(p, out, strlen(out));
+    sx_dirty();                                // a worker's copy of the card's snapshots is out of date
 }
 
 // The card's snapshot header of id: 0 ok (C.hdr filled when out is 0), -1 none / not a snapshot.
@@ -1070,8 +1079,101 @@ static void got_delete(void)
 // ------------------------------------------------------------ conflicts
 // Walk the card's snapshots: fn(id, header, local state) for each; stops
 // when fn returns nonzero.
+// ------------------------------------------------------------ the snapshots, read on a worker
+// (OS 7.1, pin_shell_cloud_lazy.) Walking the card's snapshots reads a
+// folder, a 512-byte header and a small json per game: 21 ms for the
+// conflicts and 37 ms for the automatic look on a Pi 400, more while the card
+// is busy (right after an install: half a second). A lazy shell has a worker
+// read them (WRQ1) into memory instead; the conflicts and the automatic look
+// then answer from the last complete read, and a new read is asked for when
+// something may have changed (pin_shell_cloud_rescan, our own writes).
+struct sx_ent { char id[72]; uint8_t h[H_SIZE]; struct local l; };
+static struct {
+    int lazy;
+    struct pin_shell_work w;
+    int live, incomplete, dirty;         // dirty: read again (now, or after the one under way)
+    struct sx_ent *job; int jn, jcap;    // being read (the job's own memory)
+    struct sx_ent *e; int n, have;       // the last complete read
+    uint32_t gen;
+    int auto_wait;                       // the automatic look waits for a read
+} SX;
+static void sx_dir_cb(const char *name, int is_dir, uint64_t size, void *ctx)
+{
+    (void)size; (void)ctx;
+    if (!is_dir || !id_ok(name) || SX.incomplete) return;
+    if (SX.jn == SX.jcap) {
+        int c = SX.jcap ? SX.jcap * 2 : 16;
+        void *q = realloc(SX.job, sizeof *SX.job * (size_t)c);
+        if (!q) { SX.incomplete = 1; return; }
+        SX.job = q; SX.jcap = c;
+    }
+    snprintf(SX.job[SX.jn++].id, sizeof SX.job[0].id, "%s", name);
+}
+static void sx_run(void *arg)
+{
+    (void)arg;
+    SX.jn = 0;
+    if (psa_list(PSA_ROOT_CARD, SNAP_DIR, sx_dir_cb, 0) < 0) return;   // none at all
+    int k = 0;
+    for (int i = 0; i < SX.jn && !SX.incomplete; i++) {
+        if (ps_work_stopping()) { SX.incomplete = 1; break; }
+        struct sx_ent *x = &SX.job[i];
+        char p[160];
+        snprintf(p, sizeof p, SNAP_DIR "/%s/" SNAP_FILE, x->id);
+        if (psa_read_head(PSA_ROOT_CARD, p, x->h, H_SIZE) || memcmp(x->h + H_MAGIC, "PINSUSP1", 8)) continue;
+        memset(&x->l, 0, sizeof x->l);
+        local_path(p, sizeof p, x->id, "json");
+        size_t len;
+        char *js = psa_read(PSA_ROOT_CARD, p, &len);
+        if (js) local_parse(js, len, &x->l);
+        if (k != i) SX.job[k] = *x;
+        k++;
+    }
+    SX.jn = k;
+}
+static void sx_start(void)
+{
+    SX.dirty = 0; SX.incomplete = 0;
+    SX.live = 1;
+    SX.w.fn = sx_run; SX.w.arg = 0;
+    pin_shell_work_submit2(&SX.w, PIN_SHELL_WORK_PREFETCH | PIN_SHELL_WORK_F_IO);
+}
+static void sx_dirty(void) { if (SX.lazy) SX.dirty = 1; }
+static int auto_pick(const char *id, const uint8_t *h, struct local *l, void *u);
+static void sx_poll(void)
+{
+    if (!SX.lazy) return;
+    if (SX.live) {
+        if (!pin_shell_work_done(&SX.w)) return;
+        SX.live = 0;
+        if (SX.incomplete) { SX.dirty = 1; return; }      // the workers were stopped: again at the next poll
+        free(SX.e);
+        SX.e = SX.job; SX.n = SX.jn; SX.have = 1;
+        SX.job = 0; SX.jn = SX.jcap = 0;
+        SX.gen++;
+        if (SX.auto_wait && !SX.dirty) {
+            SX.auto_wait = 0;
+            if (!C.auto_off && C.i.state != PIN_CLOUD_BUSY && !C.take[0]) {
+                struct pin_cloud_info keep = C.i;
+                int hit = 0;
+                for (int i = 0; i < SX.n && !hit; i++) { struct local l = SX.e[i].l; hit = auto_pick(SX.e[i].id, SX.e[i].h, &l, 0); }
+                if (!hit) C.i = keep;
+            }
+        }
+    }
+    if (SX.dirty || !SX.have) sx_start();
+}
+void pin_shell_cloud_lazy(int on) { SX.lazy = on; if (on) SX.dirty = 1; }
+int pin_shell_cloud_rescan(void) { if (!SX.lazy) return 0; SX.dirty = 1; return 1; }
+uint32_t pin_shell_cloud_scan_generation(void) { return SX.gen; }
+
 static int each_snapshot(int (*fn)(const char *id, const uint8_t *h, struct local *l, void *u), void *u)
 {
+    if (SX.lazy) {                       // from the last read (none yet: nothing, one is on its way)
+        int r = 0;
+        for (int i = 0; i < SX.n && !r; i++) { struct local l = SX.e[i].l; r = fn(SX.e[i].id, SX.e[i].h, &l, u); }
+        return r;
+    }
     int fd = A->fs_open(PIN_ROOT_CARD, SNAP_DIR, PIN_O_READ | PIN_O_DIRECTORY);
     if (fd < 0) return 0;
     struct pin_dirent de;
@@ -1156,6 +1258,7 @@ static void auto_look(void)
     if (C.auto_off || now < C.auto_next) return;
     if (C.i.state == PIN_CLOUD_BUSY || C.take[0]) return;
     C.auto_next = now + AUTO_LOOK_MS;
+    if (SX.lazy) { SX.dirty = 1; SX.auto_wait = 1; return; }   // a worker reads the card; sx_poll picks
     struct pin_cloud_info keep = C.i;           // the dashboard's last result stays readable if nothing starts
     if (!each_snapshot(auto_pick, 0)) C.i = keep;
 }
@@ -1164,6 +1267,7 @@ static void auto_look(void)
 void ps_cloud_poll(void)
 {
     init();
+    sx_poll();
     if (C.i.state != PIN_CLOUD_BUSY) { auto_look(); return; }
     if (C.i.step == PIN_CLOUD_STEP_HASHING) {
         if (C.i.op == PIN_CLOUD_OP_UPLOAD) hash_slice(); else dl_hash_slice();

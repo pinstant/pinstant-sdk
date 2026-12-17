@@ -20,10 +20,10 @@ out = pathlib.Path(args.output).resolve(); out.parent.mkdir(parents=True, exist_
 flags = ['-std=gnu11', '-O1', '-g', '-w', '-DPINSTANT=1', '-D_CRT_SECURE_NO_WARNINGS', '-D_CRT_NONSTDC_NO_WARNINGS',
          *['-D' + d for d in cfg['defines']], '-fcommon', '-fno-strict-aliasing', '-fwrapv',
          '-include', str(PORT / 'host/host_fopen.h'), '-I' + str(PORT / 'host/inc'), '-I' + str(SDK / 'include'),
-         '-I' + str(PORT / 'src'), '-I' + str(PORT / 'src/opl')]
+         *['-I' + str(PORT / i) for i in cfg['include'] if not i.endswith('compat')]]
 if args.sanitize:
     flags += ['-fsanitize=address,undefined', '-fno-omit-frame-pointer']
 sources = [str(PORT / s) for s in cfg['sources']]
 sources += [str(PORT / 'host/pin_host.c'), str(PORT / 'host/audio_host.c'), str(SDK / 'runtime/libpin/audio.c')]
-subprocess.run([*cc, *flags, *sources, '-o', str(out), '-luser32' if os.name == 'nt' else '-lm'], check=True)
+subprocess.run([*cc, *flags, *sources, '-o', str(out), *(['-luser32', '-ladvapi32'] if os.name == 'nt' else ['-lm'])], check=True)
 print(out)

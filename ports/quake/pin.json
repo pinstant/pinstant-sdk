@@ -1,9 +1,10 @@
 {
   "manifest": {
     "id": "com.idsoftware.quake",
-    "title": "Quake",
-    "version": 6,
-    "version_name": "1.06-pin.6",
+    "title": "Quake (GLQuake)",
+    "version": 8,
+    "duo": true,
+    "version_name": "1.06-pin.8",
     "creator": {
       "id": "id-software",
       "name": "id Software"
@@ -13,16 +14,23 @@
       "system": "PEGI",
       "value": 16
     },
-    "description": "id Software's Quake (1996), shareware episode 1 \"Dimension of the Doomed\", running on the GLQuake renderer through the Pinstant SDK's pgl on the V3D GPU at 1280x720, 60 fps. Keyboard: arrows or WASD move, Ctrl fire, Space or E jump, Enter/Esc menus. Mouse: look, left button fires, right jumps, wheel changes weapon. Sound through HDMI. Source code: GPL-2.0; game data: id Software shareware licence.",
+    "description": "A port of id Software's GLQuake (Quake, 1996), shareware episode 1 \"Dimension of the Doomed\", running on the GLQuake renderer through the Pinstant SDK's pgl on the V3D GPU at up to 1280x720. Choose Play Duo for local co-op or deathmatch. Open Home and select Duo layout to switch between side by side and over and under. Keyboard: arrows or WASD move, Ctrl fire, Space or E jump, Enter/Esc menus. Mouse: look, left button fires, right jumps, wheel changes weapon. Sound through HDMI. Source code: GPL-2.0; game data: id Software shareware licence.",
     "license": "GPL-2.0-only",
     "links": [
       {
         "type": "source",
-        "url": "https://pinstant.ezmuze.co.uk/files/source/ports-2026-12-11/SOURCE.md"
+        "url": "https://pinstant.ezmuze.co.uk/files/source/os-7.3.0/SOURCE.md",
+        "label": "Pinstant port source (7.3.0)"
       },
       {
         "type": "website",
-        "url": "https://github.com/id-Software/Quake"
+        "url": "https://github.com/id-Software/Quake",
+        "label": "id Software Quake / GLQuake source"
+      },
+      {
+        "type": "website",
+        "label": "GNU GPL version 2",
+        "url": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"
       }
     ],
     "media": {
@@ -97,6 +105,7 @@
     ],
     "defines": [
       "GLQUAKE",
+      "PGL_QUAKE_MODERN",
       "PI400",
       "QUAKE_HUD=0",
       "USE_AUDIO=1",
@@ -132,5 +141,5 @@
     },
     "default_art": "official"
   },
-  "sdk_min": "1.0.0-rc12"
+  "sdk_min": "1.0.0-rc18"
 }

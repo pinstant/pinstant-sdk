@@ -2,11 +2,12 @@
 """pin - the Pinstant SDK command-line tool.
 
   pin doctor                     check the toolchain
-  pin new <id> [dir] [--template 2d|3d] [--graphics opengl|vulkan] [--title T]
+  pin new <id> [dir] [--template 2d|3d] [--graphics opengl|gles|vulkan] [--title T]
                                  create a game project (pin.json, src/, media/).
                                  --template 2d (default): CPU framebuffer.
                                  --template 3d: GPU; --graphics picks the API:
                                  opengl (default; pgl, the SDK's OpenGL 1.1 subset)
+                                 gles (docs/gles.md, C and C++ only)
                                  or vulkan (docs/vulkan.md; C and C++ only)
   pin build [dir]                compile + link game.elf, check it, stage build/pkg/
   pin check <game.elf>           validate an ELF (AArch64 static PIE, relocations, note)
@@ -26,6 +27,7 @@ SPDX-License-Identifier: MIT
 Copyright (c) 2026 The Pinstant SDK authors
 """
 import argparse
+from pathlib import Path
 import glob
 import hashlib
 import json
@@ -40,6 +42,8 @@ import zlib
 
 SDK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(SDK, 'tools', 'pinpkg'))
+sys.path.insert(0, os.path.join(SDK, "tools"))
+import profiles
 import pinpkg  # noqa: E402
 sys.path.insert(0, os.path.join(SDK, 'tools', 'pinlib'))
 import pinlib  # noqa: E402  (library dependencies: docs/libraries.md)
@@ -244,10 +248,28 @@ def base_cflags(tc):
 CXX_EXTS = ('.cpp', '.cc', '.cxx', '.c++')
 
 
-def cxx_flags(std='c++17'):
-    """C++ is freestanding: no exceptions, no RTTI, the SDK's small <...> subset."""
+CXX_STDLIBS = ('pinstant', 'libstdc++')
+LIBSTDCXX_DIR = os.path.join('prebuilt', 'libstdcxx')
+# archives a "cxx_stdlib": "libstdc++" project links after libpin/libc/libm (docs/cxx-stdlib.md)
+LIBSTDCXX_ARCHIVES = ('stdc++', 'gcc', 'gcc_eh')
+
+
+def cxx_flags(std='c++17', stdlib='pinstant'):
+    """C++ is freestanding: no exceptions, no RTTI. The default library is the SDK's small
+    <...> subset; build.cxx_stdlib "libstdc++" uses GCC's full library (docs/cxx-stdlib.md)."""
+    if stdlib == 'libstdc++':
+        inc = os.path.join(SDK, LIBSTDCXX_DIR, 'include')
+        return [f'-std={std}', '-fno-exceptions', '-fno-rtti',
+                '-isystem', inc, '-isystem', os.path.join(inc, 'aarch64-linux-gnu')]
     return [f'-std={std}', '-fno-exceptions', '-fno-rtti',
             '-isystem', os.path.join(SDK, 'include', 'c++')]
+
+
+def stdlib_cflags(flags):
+    """Put the libstdc++ C-library additions (runtime/libpinstdcxx/include) ahead of the
+    compiler's and the SDK libc's headers, for C and C++ sources alike."""
+    i = flags.index('-nostdinc') + 1
+    return flags[:i] + ['-isystem', os.path.join(SDK, 'runtime', 'libpinstdcxx', 'include')] + flags[i:]
 
 
 def relp(path, start=None):
@@ -258,10 +280,10 @@ def relp(path, start=None):
         return path
 
 
-def compile_one(tc, src, obj, flags, hdr_time, cxx_std='c++17'):
+def compile_one(tc, src, obj, flags, hdr_time, cxx_std='c++17', cxx_stdlib='pinstant'):
     fl = list(flags)
     if src.lower().endswith(CXX_EXTS):
-        fl = cxx_flags(cxx_std) + fl
+        fl = cxx_flags(cxx_std, cxx_stdlib) + fl
     command = [tc.cc] + fl + ['-c', src, '-o', obj]
     fingerprint = json.dumps(command, ensure_ascii=False)
     stamp = obj + '.cmd.json'
@@ -301,12 +323,16 @@ LIBS = {
     'pinshell': (['runtime/libpinshell/*.c'], ['-O2', '-Wall', '-I', 'runtime/libpinshell', '-I', 'runtime/libpinsys', '-I', 'runtime/libpinbridge']),
     'pinui': (['runtime/libpinui/*.c'], ['-O2', '-Wall', '-I', 'runtime/libpinui']),
     'pinthread': (['runtime/libpinthread/*.c'], ['-O2', '-Wall', '-Wextra']),
+    # glibc calls of the prebuilt libstdc++, over the SDK libc (docs/cxx-stdlib.md)
+    'pinstdcxx': (['runtime/libpinstdcxx/*.c', 'runtime/libpinstdcxx/*.cc'], ['-O2', '-Wall']),
     'pinv3d': (['runtime/libpinv3d/*.c'], ['-O2', '-Wall', '-Wextra']),
     # mbedTLS 3.6 (Apache-2.0 OR GPL-2.0-or-later), the SDK's TLS-client configuration; linked
     # by "pinhttp" (docs/https.md)
     'mbedtls': (['runtime/mbedtls/library/*.c'], ['-O2', '-w'] + MBEDTLS_FLAGS),
     'pinhttp': (['runtime/libpinhttp/*.c'], ['-O2', '-Wall', '-I', 'runtime/libpinhttp',
                 '-I', 'runtime/libpinsys'] + MBEDTLS_FLAGS),
+    # matchmaking (docs/matchmaking.md): lobbies over pinhttp, sealed UDP with mbedTLS's ChaCha20-Poly1305
+    'pinmm': (['runtime/libpinmm/*.c'], ['-O2', '-Wall', '-I', 'runtime/libpinmm', '-I', 'runtime/libpinsys'] + MBEDTLS_FLAGS),
     'pinlua': ([f'runtime/libpinlua/lua/{f}.c' for f in LUA_CORE] + ['runtime/libpinlua/*.c'],
                ['-O2', '-Wall', '-I', 'runtime/libpinlua', '-I', 'runtime/libpinlua/lua',
                 '-include', 'runtime/libpinlua/pinlua_conf.h']),
@@ -314,8 +340,9 @@ LIBS = {
                   '-I', 'runtime/libpinlua/lua', '-I', 'runtime/libpinsys']),
 }
 # "build.libs" names -> the archives they link (in this order, before libpin/libc/libm)
-LIB_LINK = {'pinvulkan': ['pinvulkan','pinthread'], 'pinthread': ['pinthread'], 'pinv3d': ['pinv3d'], 'pinui': ['pinui'], 'pinshell': ['pinshell', 'pinbridge', 'pinlua'], 'pinsys': ['pinsys'], 'pgl': ['pgl'],
+LIB_LINK = {'pgl-gles': ['pgl-gles'], 'pinvulkan': ['pinvulkan','pinthread'], 'pinthread': ['pinthread'], 'pinv3d': ['pinv3d'], 'pinui': ['pinui'], 'pinshell': ['pinshell', 'pinbridge', 'pinlua', 'pinthread'], 'pinsys': ['pinsys'], 'pgl': ['pgl'],
             'pinhttp': ['pinhttp', 'pinsys', 'mbedtls'],
+            'pinmm': ['pinmm', 'pinhttp', 'pinsys', 'mbedtls'],
             'pinlua': ['pinlua'], 'pinbridge': ['pinbridge', 'pinlua', 'pinsys']}
 
 
@@ -420,6 +447,74 @@ def ensure_pinvulkan():
     return archive
 
 
+def ensure_pgl_gles():
+    """Unpack only for GLES applications. Validate both hashes before replacing the cache."""
+    base = os.path.join(SDK, 'prebuilt', 'pgl-gles')
+    with open(os.path.join(base, 'provenance.json'), encoding='utf-8') as f:
+        lib = json.load(f)['library']
+    archive = os.path.join(lib_dir(), 'libpgl-gles.a')
+    if os.path.isfile(archive) and file_sha256(archive) == lib['sha256']:
+        return
+    path = os.path.join(base, 'aarch64', 'libpgl-gles.a.zst')
+    if file_sha256(path) != lib['zst_sha256']:
+        die('bad GLES archive hash, restore prebuilt/pgl-gles')
+    try:
+        import zstandard
+    except ImportError:
+        zstd = shutil.which('zstd')
+        if not zstd:
+            die('unpacking pgl-gles needs zstd: pip install zstandard, or install the zstd tool')
+        data = subprocess.check_output([zstd, '-d', '-c', '-q', path])
+    else:
+        with open(path, 'rb') as f:
+            data = zstandard.ZstdDecompressor().decompress(f.read(), max_output_size=lib['bytes'])
+    if len(data) != lib['bytes'] or hashlib.sha256(data).hexdigest() != lib['sha256']:
+        die('bad GLES library hash, restore prebuilt/pgl-gles')
+    import tempfile
+    os.makedirs(lib_dir(), exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=lib_dir(), delete=False) as f:
+        f.write(data)
+    os.replace(f.name, archive)
+    print('  unpack lib/aarch64/libpgl-gles.a')
+
+
+def ensure_libstdcxx():
+    """Unpack prebuilt/libstdcxx/aarch64/*.a.zst into lib/aarch64 (checked against
+    provenance.json) and return the archives to link, in order."""
+    base = os.path.join(SDK, LIBSTDCXX_DIR)
+    try:
+        with open(os.path.join(base, 'provenance.json'), encoding='utf-8') as f:
+            prov = json.load(f)
+    except OSError:
+        die('this SDK does not carry libstdc++ (prebuilt/libstdcxx); see docs/cxx-stdlib.md')
+    out = []
+    for name in LIBSTDCXX_ARCHIVES:
+        ent = prov['archives'][f'lib{name}.a']
+        archive = os.path.join(lib_dir(), f'lib{name}.a')
+        out.append(archive)
+        if os.path.isfile(archive) and file_sha256(archive) == ent['sha256']:
+            continue
+        packed_path = os.path.join(base, 'aarch64', f'lib{name}.a.zst')
+        with open(packed_path, 'rb') as f:
+            packed = f.read()
+        try:
+            import zstandard
+            data = zstandard.ZstdDecompressor().decompress(packed, max_output_size=ent['bytes'])
+        except ImportError:
+            z = shutil.which('zstd')
+            if not z:
+                die('unpacking libstdc++ needs zstd: pip install zstandard, or install the zstd tool')
+            data = subprocess.run([z, '-d', '-c', '-q', packed_path], stdout=subprocess.PIPE, check=True).stdout
+        if hashlib.sha256(data).hexdigest() != ent['sha256']:
+            die(f'{relp(packed_path)} does not match prebuilt/libstdcxx/provenance.json; restore it')
+        os.makedirs(lib_dir(), exist_ok=True)
+        with open(archive + '.tmp', 'wb') as f:
+            f.write(data)
+        os.replace(archive + '.tmp', archive)
+        print(f'  unpack lib/aarch64/lib{name}.a ({prov["source"]["package_version"]})')
+    return out
+
+
 def uses_vulkan(proj):
     return 'pinvulkan' in (proj.get('build', {}).get('libs') or [])
 
@@ -429,15 +524,20 @@ def build_sdk_libs(tc, force=False):
     out = lib_dir()
     os.makedirs(out, exist_ok=True)
     for name, (pats, flags) in LIBS.items():
+        if name == 'pinstdcxx' and not os.path.isdir(os.path.join(SDK, LIBSTDCXX_DIR)):
+            continue        # a vendored SDK without libstdc++ (pin vendor copies it only when asked): nothing to build it with
         srcs = sorted(sum((glob.glob(os.path.join(SDK, p)) for p in pats), []))
         archive = os.path.join(out, f'lib{name}.a')
         objdir = os.path.join(SDK, 'build', 'sdk', name)
         fl = base_cflags(tc) + [f if not f.startswith('runtime') else os.path.join(SDK, f) for f in flags]
         changed = force or not os.path.exists(archive)
         objs = []
+        cxxlib = 'libstdc++' if name == 'pinstdcxx' else 'pinstant'
+        if cxxlib == 'libstdc++':
+            fl = stdlib_cflags(fl)
         for s in srcs:
             o = os.path.join(objdir, os.path.basename(s) + '.o')
-            if compile_one(tc, s, o, fl, hdr) or force:
+            if compile_one(tc, s, o, fl, hdr, cxx_stdlib=cxxlib) or force:
                 changed = True
             objs.append(o)
         if changed or newest(objs) > os.path.getmtime(archive):
@@ -749,10 +849,49 @@ def is_engine_game(proj):
     return m.get('type', 'game') in ('game', 'app') and 'requires' in m
 
 
+def targets(a):
+    project = load_project(os.path.abspath(a.dir))
+    try:
+        choices = profiles.select(project, getattr(a, 'profile', None))
+    except ValueError as exc:
+        die(str(exc))
+    for profile, overrides in choices:
+        one = argparse.Namespace(**vars(a))
+        one.target_profile = profile
+        one.overrides = overrides
+        one.scope = profile['id'] if 'profiles' in project or profile['id']!='pi400' else ''
+        yield one
+
+
 def cmd_build(a, quiet_check=False):
     proj_dir = os.path.abspath(a.dir)
     proj = load_project(proj_dir)
     project_sdk_check(proj)
+    profile = getattr(a, 'target_profile', None)
+    if profile:
+        proj['build'].update(a.overrides)
+        proj['_scope'] = a.scope
+        if a.scope or profiles.shared_cartridge(proj):
+            proj['manifest']['profile'] = profile['id']
+        if profile['backend'] == 'ps101-arm':
+            import ps101
+            try:
+                proj['_ps101'] = ps101.build(Path(proj_dir), proj['manifest'])
+            except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+                die(str(exc))
+            return proj_dir, proj, None
+        if profile['backend'] == 'pocket-v1' and not is_engine_game(proj):
+            try:
+                module = profiles.pocket(Toolchain(), proj, Path(proj_dir), Path(proj_dir)/'build'/a.scope, profile)
+            except (ValueError, subprocess.CalledProcessError) as exc:
+                die(str(exc))
+            proj['_entry'] = profile['entry']
+            proj['manifest']['module'] = Path(module).stem
+            proj['build']['abi_min_minor'] = 0
+            stage(proj_dir, proj, module)
+            return proj_dir, proj, None
+        if profile['backend']=='pocket-v1' and not profiles.shared_cartridge(proj):
+            die('Unsupported R40 content format')
     if is_engine_game(proj):
         print(f'pin: {proj["manifest"]["id"]} is an engine-run game '
               f'(format "{proj["manifest"]["requires"].get("format")}"): nothing to compile')
@@ -778,7 +917,12 @@ def cmd_build(a, quiet_check=False):
         if not hits:
             die(f'build.sources: "{pat}" matches nothing')
         srcs += hits
+    cxx_stdlib = b.get('cxx_stdlib', 'pinstant')
+    if cxx_stdlib not in CXX_STDLIBS:
+        die(f'build.cxx_stdlib: "{cxx_stdlib}" is not one of {", ".join(CXX_STDLIBS)}')
     flags = base_cflags(tc) + ['-O2']
+    if cxx_stdlib == 'libstdc++':
+        flags = stdlib_cflags(flags)
     for inc in b.get('include', []):
         flags += ['-I', os.path.join(proj_dir, inc)]
     for inc in dep_inc:
@@ -786,17 +930,19 @@ def cmd_build(a, quiet_check=False):
     for bl in dep_built:
         flags += ['-D' + x for x in bl.public_defines if '-D' + x not in flags]
     libs = b.get('libs', [])
-    if 'pgl' in libs:
-        pass  # GL headers are in include/ already
+    if 'pgl-gles' in libs and {'pgl', 'pinvulkan'} & set(libs):
+        die('choose one graphics library: pgl-gles cannot be linked with pgl or pinvulkan')
     if 'pinlua' in libs or 'pinbridge' in libs:   # pin_lua.h + the Lua headers (docs/lua-runtime.md)
         flags += ['-I', os.path.join(SDK, 'runtime', 'libpinlua'), '-I', os.path.join(SDK, 'runtime', 'libpinlua', 'lua')]
+    if 'pinsys' in libs and 'pinbridge' not in libs:   # http.h, http_worker.h (docs/worker-requests.md)
+        flags += ['-I', os.path.join(SDK, 'runtime', 'libpinsys')]
     if 'pinbridge' in libs:                       # pin_bridge.h + http.h (docs/store-bridge.md)
         flags += ['-I', os.path.join(SDK, 'runtime', 'libpinbridge'), '-I', os.path.join(SDK, 'runtime', 'libpinsys')]
     for dfn in b.get('defines', []):
         flags.append('-D' + dfn)
     flags += b.get('cflags', [])
     flags += ['-DPINSTANT=1', f'-DPIN_GAME_ID="{proj["manifest"]["id"]}"']
-    out = os.path.join(proj_dir, 'build')
+    out = os.path.join(proj_dir, 'build', proj.get('_scope',''))
     objdir = os.path.join(out, 'obj')
     hdr = newest(sdk_headers() + glob.glob(os.path.join(proj_dir, '**', '*.h'), recursive=True) +
                  glob.glob(os.path.join(proj_dir, '**', '*.hpp'), recursive=True) +
@@ -805,7 +951,7 @@ def cmd_build(a, quiet_check=False):
     for s in srcs:
         rel = relp(s, proj_dir).replace(os.sep + os.sep, '').replace(':', '').replace(os.sep, '_').replace('..', 'up')
         o = os.path.join(objdir, rel + '.o')
-        compile_one(tc, s, o, flags, hdr, b.get('cxx_std', 'c++17'))
+        compile_one(tc, s, o, flags, hdr, b.get('cxx_std', 'c++17'), cxx_stdlib)
         objs.append(o)
     # the game's ELF note + stack (stack size from pin.json)
     stack = int(b.get('stack_size', 1 << 20))
@@ -813,6 +959,8 @@ def cmd_build(a, quiet_check=False):
     note_flags = base_cflags(tc) + ['-O2', f'-DPIN_STACK_SIZE={stack}']
     if 'abi_min_minor' in b:
         note_flags.append(f'-DPIN_ABI_MIN_MINOR={int(b["abi_min_minor"])}')
+    if 'abi_min_entries' in b:      # draft ABI: the oldest table (slot count) the program copes with
+        note_flags.append(f'-DPIN_ABI_MIN_ENTRIES={int(b["abi_min_entries"])}')
     # compile_one checks its command/flag cache as well as header timestamps.
     # A changed stack/ABI requirement must refresh the ELF note even if all
     # SDK headers are older than the existing object.
@@ -824,20 +972,26 @@ def cmd_build(a, quiet_check=False):
     libfiles = build_rust_crate(proj_dir, b) if b.get('lang') == 'rust' else []
     libfiles += [bl.archive for bl in dep_built]
     linked = []
-    for extra_lib in ('pinvulkan', 'pinthread', 'pinv3d', 'pinui', 'pinshell', 'pinbridge', 'pinlua', 'pinhttp', 'pinsys', 'pgl'):
+    for extra_lib in ('pgl-gles', 'pinvulkan', 'pinthread', 'pinv3d', 'pinui', 'pinshell', 'pinbridge', 'pinlua', 'pinmm', 'pinhttp', 'pinsys', 'pgl'):
         if extra_lib in libs:
             for a_ in LIB_LINK[extra_lib]:
                 if a_ not in linked:
                     linked.append(a_)
     for a_ in linked:
         archive=os.path.join(L,f'lib{a_}.a')
+        if a_ == 'pgl-gles':
+            ensure_pgl_gles()
         if a_=='pinvulkan':
             ensure_pinvulkan()
         libfiles.append(archive)
     unknown = [x for x in libs if x not in LIB_LINK]
     if unknown:
         die(f'build.libs: unknown SDK libraries {unknown} (known: {", ".join(sorted(LIB_LINK))})')
+    if cxx_stdlib == 'libstdc++':      # the shim goes first: it keeps libstdc++'s TLS objects out
+        libfiles.append(os.path.join(L, 'libpinstdcxx.a'))
     libfiles += [os.path.join(L, 'libpin.a'), os.path.join(L, 'libc.a'), os.path.join(L, 'libm.a')]
+    if cxx_stdlib == 'libstdc++':
+        libfiles += ensure_libstdcxx()
     proj['_libs'] = {'built': dep_built, 'lgpl': dep_lgpl,
                      'link': {'objs': objs + [note_o], 'sdk': sdk_version(),
                               'sdk_libs': [os.path.basename(x) for x in libfiles if x.startswith(L)],
@@ -883,13 +1037,38 @@ def art_variant(proj_dir, proj):
     return v
 
 
+DIRECT_INPUT_RE = re.compile(r'(->|\.)\s*(event_poll|input_keys|input_pad)\s*\)?\s*\(|PIN_ALLOW_DIRECT_INPUT')
+
+
+def direct_input_uses(proj_dir, limit=5):
+    """OS 7.2: input goes through pin_input.h. Where the project's own sources reach the
+    ABI's input entries (event_poll / input_keys / input_pad) directly: a store review note."""
+    hits = []
+    for base, dirs, files in os.walk(proj_dir):
+        dirs[:] = [d for d in dirs if d not in ('build', 'target', '.git', 'vendor', 'third_party')]
+        for fn in files:
+            if not fn.endswith(('.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.rs')):
+                continue
+            p = os.path.join(base, fn)
+            try:
+                with open(p, encoding='utf-8', errors='replace') as f:
+                    for n, line in enumerate(f, 1):
+                        if DIRECT_INPUT_RE.search(line):
+                            hits.append(f'{relp(p, proj_dir)}:{n}'.replace(os.sep, '/'))
+                            if len(hits) >= limit:
+                                return hits
+            except OSError:
+                pass
+    return hits
+
+
 def stage(proj_dir, proj, elf):
-    pkg = os.path.join(proj_dir, 'build', 'pkg')
+    pkg = os.path.join(proj_dir, 'build', proj.get('_scope',''), 'pkg')
     if os.path.isdir(pkg):
         shutil.rmtree(pkg)
     os.makedirs(pkg)
     if elf:
-        shutil.copy2(elf, os.path.join(pkg, 'game.elf'))
+        shutil.copy2(elf, os.path.join(pkg, proj.get('_entry','game.elf')))
     for item in proj['build'].get('data', []):
         src = os.path.join(proj_dir, item['from'])
         dst = os.path.normpath(os.path.join(pkg, item.get('to', '.')))
@@ -915,10 +1094,18 @@ def stage(proj_dir, proj, elf):
         os.makedirs(lic, exist_ok=True)
     if elf:     # the program contains SDK code (an engine-run game does not)
         shutil.copy2(os.path.join(SDK, 'LICENSE'), os.path.join(lic, 'pinstant-sdk.txt'))
-        if 'pinhttp' in proj['build'].get('libs', []):   # mbedTLS + Mozilla's roots (docs/https.md)
+        if {'pinhttp', 'pinmm'} & set(proj['build'].get('libs', [])):   # mbedTLS + Mozilla's roots (docs/https.md)
             shutil.copy2(os.path.join(SDK, 'runtime', 'mbedtls', 'LICENSE'), os.path.join(lic, 'mbedtls.txt'))
             shutil.copy2(os.path.join(SDK, 'runtime', 'libpinhttp', 'ca', 'README.md'),
                          os.path.join(lic, 'ca-roots-MPL-2.0.txt'))
+        if proj['build'].get('cxx_stdlib') == 'libstdc++':   # GCC's runtime (docs/cxx-stdlib.md)
+            shutil.copy2(os.path.join(SDK, LIBSTDCXX_DIR, 'licenses', 'debian-gcc-11-copyright.txt'),
+                         os.path.join(lic, 'libstdc++-gcc-runtime.txt'))
+        if 'pgl-gles' in proj['build'].get('libs', []):
+            shutil.copy2(os.path.join(SDK, 'runtime', 'pgl-gles', 'MESA-LICENSE.rst'),
+                         os.path.join(lic, 'mesa-gles.txt'))
+            shutil.copy2(os.path.join(SDK, 'prebuilt', 'pgl-gles', 'debian-gcc-11-copyright.txt'),
+                         os.path.join(lic, 'libstdc++-gcc-runtime.txt'))
         if 'pinvulkan' in proj['build'].get('libs', []):
             shutil.copy2(os.path.join(SDK,'runtime','libpinvulkan','MESA-LICENSE.rst'),
                          os.path.join(lic,'mesa-vulkan.txt'))
@@ -927,7 +1114,7 @@ def stage(proj_dir, proj, elf):
     pinlib.stage_licences(proj, pkg)
     m = dict(proj['manifest'])
     if elf:
-        m['entry'] = 'game.elf'
+        m['entry'] = proj.get('_entry','game.elf')
         m['sdk_api'] = abi_major()
         # The kernel ABI this program needs (docs/versioning.md). minor = the
         # SDK's PIN_ABI_MINOR unless pin.json lowers it with build.abi_min_minor
@@ -967,6 +1154,14 @@ def stage(proj_dir, proj, elf):
     else:
         m.pop('preview', None)
     m.setdefault('media', dict(DEFAULT_MEDIA))
+    notes = [n for n in m.get('review_notes', []) if isinstance(n, str) and not n.startswith('direct-input-abi:')]
+    direct = direct_input_uses(proj_dir) if elf else []
+    if direct:
+        notes.append('direct-input-abi: reads input through the ABI, not pin_input.h (' + ', '.join(direct) + ')')
+    if notes:
+        m['review_notes'] = notes
+    else:
+        m.pop('review_notes', None)
     if variant and variant.get('description_append'):
         m['description'] = m.get('description', '').rstrip() + '\n\n' + variant['description_append']
     m.pop('files', None)
@@ -984,7 +1179,9 @@ def stage(proj_dir, proj, elf):
         die('manifest is not valid (fix pin.json "manifest")')
     kind = (f'engine-run {"screensaver" if m.get("type") == "app" else "game"}, format {m["requires"]["format"]}' if not elf else
             f'{m.get("type", "game")}, sdk_api {m["sdk_api"]}, ABI {m["abi"]["major"]}.{m["abi"]["minor"]}')
-    print(f'pin: staged build/pkg/ ({m["id"]} v{m["version"]}, {kind}, SDK {m["sdk_built"]}, needs SDK {m["sdk_min"]})')
+    print(f'pin: staged {os.path.relpath(pkg, proj_dir)}/ ({m["id"]} v{m["version"]}, {kind}, SDK {m["sdk_built"]}, needs SDK {m["sdk_min"]})')
+    for n in m.get('review_notes', []):
+        print(f'pin: store review note: {n}')
     for feature in m.get('preview', []):
         note = next((n for f, n in PREVIEW_LIBS.values() if f == feature), None)
         print(f'pin: note: {note or feature + " is a PREVIEW: this package cannot be published to a store yet"}')
@@ -992,11 +1189,14 @@ def stage(proj_dir, proj, elf):
 
 def cmd_package(a):
     proj_dir, proj, facts = cmd_build(a)
+    if '_ps101' in proj:
+        import ps101
+        return ps101.package(Path(proj_dir), proj['_ps101']), proj['manifest']
     if proj.get('_libs'):
         pinlib.license_report(proj, [bl.p for bl in proj['_libs']['built']], strict=True)
-    dist = os.path.join(proj_dir, 'dist')
+    dist = os.path.join(proj_dir, 'dist', proj.get('_scope',''))
     try:
-        pkg, m = pinpkg.build_package(os.path.join(proj_dir, 'build', 'pkg'), dist)
+        pkg, m = pinpkg.build_package(os.path.join(proj_dir, 'build', proj.get('_scope',''), 'pkg'), dist)
     except pinpkg.PackageError as e:
         die(str(e))
     return pkg, m
@@ -1004,10 +1204,28 @@ def cmd_package(a):
 
 def cmd_run(a):
     pkg, m = cmd_package(a)
+    if m.get('profile') == 'ps101':
+        import ps101
+        if not (a.card or a.to):
+            die('ps101 needs --card or --to')
+        try:
+            ps101.export(Path(pkg), Path(a.card or a.to))
+        except (ValueError, OSError) as exc:
+            die(str(exc))
+        return
     if a.card:
         root = a.card
         if os.name == 'nt' and re.fullmatch(r'[A-Za-z]:?', root):
             root = root[0] + ':\\'
+        if m.get('profile') in ('r40','pc64'):
+            if not os.path.isdir(root):
+                die(f'{root}: mount the destination volume first')
+            from pocket_export import export
+            try:
+                print(export(Path(pkg), Path(root), pinpkg.sha256_file(pkg)))
+            except (OSError, ValueError) as exc:
+                die(f"{m['profile']} export failed: {exc}")
+            return
         if not os.path.isdir(os.path.join(root, 'pinstant')):
             die(f'{root}: no /pinstant folder - is this a Pinstant card? (insert it in the console once, '
                 'choose "Use this card" or Format)')
@@ -1016,9 +1234,17 @@ def cmd_run(a):
         dest = a.to
     else:
         die('pin run needs --card <drive or mount point> or --to <folder> (see docs/getting-started.md)')
+    if m.get('profile') in ('r40','pc64'):
+        if m.get('entry') == 'game.r40':
+            pkg = os.path.join(a.dir, 'build', 'r40', m['module']+'.r40')
+        else:
+            from pocket_export import export
+            print(export(Path(pkg), Path(dest), pinpkg.sha256_file(pkg)))
+            return
     os.makedirs(dest, exist_ok=True)
     shutil.copy2(pkg, os.path.join(dest, os.path.basename(pkg)))
     print(f'pin: copied {os.path.basename(pkg)} -> {dest}')
+    if m.get('profile') == 'r40': return
     print('pin: put the card in the console; the dashboard offers to install packages from the inbox.')
 
 
@@ -1145,7 +1371,7 @@ def cmd_stores(a):
 def cmd_publish(a, extra):
     """Package, then with tools/pinpub: store metadata (game update, or create
     the first time), the package itself (its media/ art goes with it), then
-    marketplace-only media: store/screenshots/*.png|jpg (1920x1080, replaced
+    marketplace-only media: store/screenshots/*.png|jpg (16:9 1920x1080 recommended, replaced
     as a set) and store/video.(mp4|webm). Extra args (e.g. --server URL) are
     passed to every pinpub call. Sign in first: pinpub login --token ..."""
     early = preview_features(load_project(os.path.abspath(a.dir)))
@@ -1153,14 +1379,18 @@ def cmd_publish(a, extra):
         die(f'this project uses a preview feature ({", ".join(early)}), which cannot be published '
             'to a store yet. "pin package" still makes a package for private and developer use. '
             'See docs/versioning.md, "Previews".')
-    pkg, m = cmd_package(a)
-    if m.get('preview'):
-        die(f'this package is marked preview ({", ".join(m["preview"])}) and cannot be published to a store')
+    matrix = sorted(targets(a), key=lambda t: t.target_profile['id'] != 'pi400')
+    if any(not t.target_profile.get('publish', True) for t in matrix):
+        die('Select a publishable profile. PC cartridges are shared from the primary release.')
+    packages = [cmd_package(t) for t in matrix]
+    pkg, m = packages[0]
+    if any(meta.get('preview') for _,meta in packages):
+        die(f'this package is marked preview ({", ".join(next(meta["preview"] for _,meta in packages if meta.get("preview")))}) and cannot be published to a store')
     tool = os.path.join(SDK, 'tools', 'pinpub', 'pinpub.py')
     if not os.path.isfile(tool):
         die('tools/pinpub is missing from this SDK (see docs/publishing.md)')
     proj_dir = os.path.abspath(a.dir)
-    manifest = os.path.join(proj_dir, 'build', 'pkg', 'manifest.json')
+    manifest = os.path.join(proj_dir, 'build', matrix[0].scope, 'pkg', 'manifest.json')
 
     label, url, token = resolve_store(getattr(a, 'store', None))
     env = dict(os.environ)
@@ -1188,11 +1418,20 @@ def cmd_publish(a, extra):
             die(f'pinpub {args[0]} failed (exit {r.returncode})')
         return r.returncode
 
+    if any(meta.get('profile') == 'r40' for _, meta in packages):
+        import urllib.request
+        try:
+            with urllib.request.urlopen(url.rstrip('/') + '/api/v1/profiles', timeout=10) as r:
+                capabilities = json.load(r)
+        except (OSError, ValueError) as exc:
+            die(f'cannot confirm store profile support before publishing: {exc}')
+        if capabilities.get('profile_upload') != 1 or 'r40' not in capabilities.get('profiles', []):
+            die('store needs Pocket profile support before publishing')
     variant = art_variant(proj_dir, load_project(proj_dir))
     meta = ['--license-note', variant['license_note']] if variant and variant.get('license_note') else []
     if pub('game', 'update', '--from', manifest, *meta, check=False):
         pub('game', 'create', '--from', manifest, *meta)
-    pub('publish', pkg, '--channel', channel)
+    pub('publish', pkg, '--channel', channel, *[v for path,_ in packages[1:] for v in ('--variant',path)])
     store = os.path.join(proj_dir, 'store')
     shots = sorted(glob.glob(os.path.join(store, 'screenshots', '*.png')) +
                    glob.glob(os.path.join(store, 'screenshots', '*.jpg')))
@@ -1317,7 +1556,7 @@ def make_art_set(media, title, creator, seed, keys=None, force=False):
         return (keys is None or key in keys) and (force or not os.path.exists(p)), p
 
     def shapes(cv, x0):
-        # abstract "key art": a few discs + bars, kept in the right two-thirds
+        # abstract "key art": a few discs + bars, kept right of x0
         for i in range(6):
             r = cv.h // 8 + hsh[10 + i] * cv.h // 900
             cx = x0 + (hsh[16 + i] * (cv.w - x0)) // 256
@@ -1335,10 +1574,10 @@ def make_art_set(media, title, creator, seed, keys=None, force=False):
         cv.text(letter, 24, 256, 256, white, shadow=shade)
         cv.save(p); wrote.append(p)
     ok, p = want('hero')
-    if ok:                                    # no text, subject in the right two-thirds
-        cv = _Canvas(1920, 620)
+    if ok:                                    # 16:9 full-screen background: no text, subject on the right
+        cv = _Canvas(1920, 1080)
         cv.gradient(c2, c1, diagonal=True)
-        shapes(cv, 640)
+        shapes(cv, 960)
         cv.save(p); wrote.append(p)
     ok, p = want('logo')
     if ok:                                    # the title on transparency, trimmed to its edges
@@ -1508,6 +1747,8 @@ int pin_main(int argc, char **argv)
 GRAPHICS = {
     'opengl': {'ready': True, 'label': 'OpenGL (pgl)', 'libs': ['pgl'], 'rust_deps': ['pinstant-gl'],
                'c': TEMPLATE_3D_OPENGL, 'rust': RUST_TEMPLATE_3D_OPENGL},
+    'gles': {'ready': True, 'label': 'OpenGL ES (pgl-gles)', 'libs': ['pgl-gles'], 'rust_deps': [],
+             'c': None, 'c_template': ['gles', 'main.c'], 'rust': None},
     'vulkan': {'ready': True, 'note': VULKAN_NOTE, 'label': 'Vulkan', 'libs': ['pinvulkan'], 'rust_deps': [],
                'c': None, 'c_template': ['vulkan', 'main.c'], 'rust': None},
 }
@@ -1660,13 +1901,15 @@ def cmd_vendor(a):
     d = os.path.join(os.path.abspath(a.dir), 'pinstant-sdk')
     if os.path.exists(d):
         shutil.rmtree(d)
-    for sub in ('include', 'runtime', 'ldscripts', 'tools', 'docs'):
+    for sub in ('include', 'runtime', 'ldscripts', 'tools', 'docs', 'templates'):
         shutil.copytree(os.path.join(SDK, sub), os.path.join(d, sub),
                         ignore=shutil.ignore_patterns('__pycache__', 'pinpub-cache'))
     for f in ('VERSION', 'LICENSE', 'README.md', 'CHANGELOG.md', 'THIRD_PARTY.md'):
         shutil.copy2(os.path.join(SDK, f), d)
     # The Vulkan library (2.6 MB compressed) goes along only with projects that use it.
     pj = os.path.join(os.path.abspath(a.dir), 'pin.json')
+    if os.path.isfile(pj) and 'pgl-gles' in load_project(os.path.abspath(a.dir)).get('build', {}).get('libs', []):
+        shutil.copytree(os.path.join(SDK, 'prebuilt', 'pgl-gles'), os.path.join(d, 'prebuilt', 'pgl-gles'))
     if os.path.isfile(pj) and os.path.isdir(os.path.join(SDK, PINVULKAN_PREBUILT)) and uses_vulkan(load_project(os.path.abspath(a.dir))):
         shutil.copytree(os.path.join(SDK, PINVULKAN_PREBUILT), os.path.join(d, PINVULKAN_PREBUILT))
     with open(os.path.join(d, 'BUILD_INFO'), 'w', newline='\n') as f:   # the copy has no git: keep +count.hash
@@ -1708,6 +1951,9 @@ def cmd_doctor(a):
 
 def main():
     global VERBOSE
+    if sys.argv[1:2] == ['cart']:
+        import cartkit
+        return cartkit.main(sys.argv[2:])
     if sys.argv[1:] == ['--version']:
         print(f'pin (Pinstant SDK) {sdk_built()}')
         return
@@ -1730,6 +1976,7 @@ def main():
     ap = argparse.ArgumentParser(prog='pin', description='Pinstant SDK tool (pin --version: the SDK version)')
     ap.add_argument('-v', '--verbose', action='store_true')
     sub = ap.add_subparsers(dest='cmd', required=True)
+    sub.add_parser('cart', help='build and publish signed native developer cartridges')
     sub.add_parser('doctor')
     sub.add_parser('bridge', help='store bridges: pin bridge new / check / test / request / serve (docs/store-bridge.md)')
     p = sub.add_parser('new'); p.add_argument('id'); p.add_argument('target', nargs='?')
@@ -1737,7 +1984,7 @@ def main():
                    help='starter project: 2d = CPU framebuffer (default), 3d = GPU, drawn with the --graphics API')
     p.add_argument('--graphics', choices=list(GRAPHICS),
                    help='graphics API for --template 3d: opengl = OpenGL through pgl, the SDK\'s OpenGL 1.1 '
-                        'subset (default); vulkan = Vulkan (docs/vulkan.md), C and C++ only')
+                        'subset (default), gles = OpenGL ES, vulkan = Vulkan. GLES and Vulkan starters use C or C++')
     p.add_argument('--title')
     p.add_argument('--lang', choices=['c', 'cpp', 'rust'], default='c')
     p.add_argument('--kind', choices=['game', 'engine', 'engine-game'], default='game',
@@ -1793,6 +2040,10 @@ def main():
     p.add_argument('sub', choices=['new', 'build', 'test', 'package'])
     p.add_argument('name', nargs='?', help='new: the library name')
     p.add_argument('dir', nargs='?', default='.')
+    sub.add_parser('profiles', help='show available hardware profiles').add_argument(
+        '--store-json', action='store_true', help='emit the standalone Store registry')
+    for name in ('build','package','run','publish'):
+        sub.choices[name].add_argument('--profile', action='append', help='one project profile, repeatable (default all)')
     a, extra = ap.parse_known_args()
     VERBOSE = a.verbose
     global ART_VARIANT
@@ -1803,12 +2054,22 @@ def main():
         sys.exit(cmd_doctor(a))
     elif a.cmd == 'new':
         cmd_new(a)
+    elif a.cmd == 'profiles':
+        if a.store_json:
+            print(json.dumps(profiles.store_registry(), indent=2))
+            return
+        for p in profiles.registry().values():
+            print(p['id'],p['target'],p['name'])
     elif a.cmd == 'build':
-        cmd_build(a)
+        for one in targets(a):
+            cmd_build(one)
     elif a.cmd == 'package':
-        cmd_package(a)
+        for one in targets(a):
+            cmd_package(one)
     elif a.cmd == 'run':
-        cmd_run(a)
+        matrix = list(targets(a))
+        if len(matrix)!=1: die('pin run needs one --profile')
+        cmd_run(matrix[0])
     elif a.cmd == 'publish':
         cmd_publish(a, extra)
     elif a.cmd == 'stores':

@@ -75,6 +75,7 @@ uint64_t pin_time_us(void)
 }
 int pin_utc(int64_t *us) { *us = utc0 * 1000000 + (int64_t)pin_time_us() - 1000000; return PIN_TIME_SYNCED; }
 void pin_yield(void) {}
+void pin_sleep_us(uint64_t us) { (void)us; }   /* frames are simulated (or paced by realtime) */
 void pin_exit(int code) { exit(code); }
 void pin_panic(const char *fmt, ...) { (void)fmt; fprintf(stderr, "panic\n"); exit(1); }
 void pin_log(const char *fmt, ...)
